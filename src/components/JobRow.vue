@@ -1,0 +1,234 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+
+import { openJob, scoreBand, setView, state, timeAgo, updateJobStatus } from '../lib/store';
+import type { Job } from '../lib/types';
+import MatchBreakdown from './MatchBreakdown.vue';
+
+const props = defineProps<{ job: Job }>();
+
+const band = computed(() => scoreBand(props.job.score));
+const scoreClass = computed(() => {
+  if (props.job.status === 'filtered_out') return 'text-err';
+  return {
+    high: 'text-lime',
+    mid: 'text-blue',
+    low: 'text-muted',
+  }[band.value];
+});
+
+const meta = computed(() => {
+  const parts: string[] = [props.job.company.toUpperCase()];
+  if (props.job.location) parts.push(props.job.location.toUpperCase());
+  if (props.job.remote) parts.push('REMOTE');
+  if (props.job.salary) parts.push(props.job.salary.toUpperCase());
+  return parts.join(' · ');
+});
+
+const description = computed(() => {
+  const text = props.job.description ?? '';
+  if (!text) return null;
+  return text.length > 2200 ? `${text.slice(0, 2200)}…` : text;
+});
+
+/** Matched skills when there is a profile; otherwise scan the posting for known stack terms. */
+const stackTags = computed(() => {
+  const usable = (skill: string) => skill.trim().length >= 2;
+  const matched = (props.job.match_data?.matched_skills ?? []).filter(usable);
+  if (matched.length) return matched.slice(0, 3);
+
+  const haystack = `${props.job.title} ${props.job.description ?? ''}`.toLowerCase();
+  const found: string[] = [];
+  for (const skill of state.catalog) {
+    if (found.length === 3) break;
+    if (skill.trim().length < 2) continue;
+    if (haystack.includes(skill.toLowerCase())) found.push(skill);
+  }
+  return found;
+});
+
+const statusDetail = computed(() => {
+  switch (props.job.status) {
+    case 'applied':
+      return props.job.applied_at ? `APPLIED ${timeAgo(props.job.applied_at)} AGO` : 'APPLIED';
+    case 'shortlisted':
+      return 'SHORTLISTED — NOT APPLIED YET';
+    case 'dismissed':
+      return 'DISMISSED';
+    case 'filtered_out':
+      return props.job.filter_reason ? `FILTERED: ${props.job.filter_reason}` : 'FILTERED';
+    default:
+      return 'NOT APPLIED';
+  }
+});
+
+const statusDetailClass = computed(() => {
+  switch (props.job.status) {
+    case 'applied':
+      return 'text-paper';
+    case 'shortlisted':
+      return 'text-blue';
+    case 'filtered_out':
+      return 'text-err';
+    default:
+      return 'text-dim';
+  }
+});
+
+function restore() {
+  void updateJobStatus(props.job, 'new');
+}
+</script>
+
+<template>
+  <details
+    class="group border-b border-white/8 open:shadow-[inset_2px_0_0_var(--color-lime)]"
+    name="jobs"
+    :data-testid="`job-row-${job.id}`"
+  >
+    <summary class="dk-sum max-[900px]:grid-cols-[48px_minmax(0,1fr)_14px] max-[900px]:gap-3">
+      <span :class="['dk-score', scoreClass]" data-testid="job-score">{{
+        job.score.toFixed(1)
+      }}</span>
+
+      <span class="min-w-0">
+        <b class="block text-[15px] font-semibold leading-tight tracking-[0.005em]">{{
+          job.title
+        }}</b>
+        <small class="mt-[5px] block truncate font-mono text-[10.5px] tracking-[0.03em] text-dim">{{
+          meta
+        }}</small>
+
+        <span
+          v-if="stackTags.length"
+          class="mt-1.5 flex flex-wrap gap-1"
+          data-testid="job-stacks"
+        >
+          <span
+            v-for="tag in stackTags"
+            :key="tag"
+            class="border border-white/8 px-1.5 py-[1px] font-mono text-[9px] uppercase tracking-[0.08em] text-muted"
+            >{{ tag }}</span
+          >
+        </span>
+      </span>
+
+      <span
+        class="font-mono text-[10px] uppercase tracking-[0.1em] text-blue max-[900px]:hidden"
+        data-testid="job-source"
+        >{{ job.source }}</span
+      >
+
+      <!-- Status + applied state on the right, next to source and age. -->
+      <span
+        class="truncate font-mono text-[9.5px] uppercase leading-[1.35] tracking-[0.06em] max-[900px]:hidden"
+        :class="statusDetailClass"
+        :title="statusDetail"
+        data-testid="job-status-detail"
+        >{{ statusDetail }}</span
+      >
+      <span class="text-right font-mono text-[10.5px] text-dim max-[900px]:hidden">{{
+        timeAgo(job.posted_at ?? job.last_seen_at)
+      }}</span>
+      <span class="dk-chev" aria-hidden="true"></span>
+    </summary>
+
+    <div
+      class="grid grid-cols-[minmax(0,1fr)_320px] gap-10 px-1.5 pb-[30px] pl-[72px] pt-1.5 max-[1100px]:grid-cols-1 max-[1100px]:pl-1.5"
+    >
+      <div>
+        <p v-if="description" class="dk-p">{{ description }}</p>
+        <p v-else class="dk-p text-dim">No description on this posting.</p>
+
+        <div v-if="job.match_data && !job.match_data.no_profile" class="mt-[18px]">
+          <div class="dk-lbl">WHY THIS MATCH</div>
+          <ul class="mt-2 grid list-none gap-1.5 p-0">
+            <li
+              v-for="reason in job.match_data.reasons"
+              :key="reason"
+              class="relative pl-3.5 font-mono text-[10.5px] uppercase tracking-[0.03em] text-muted"
+            >
+              <span class="absolute left-0 top-1.5 block h-[5px] w-[5px] bg-lime" aria-hidden="true"></span>
+              {{ reason }}
+            </li>
+          </ul>
+        </div>
+
+        <p v-if="job.match_data?.no_profile" class="mt-4 font-mono text-[10.5px] uppercase tracking-[0.06em] text-muted">
+          NEUTRAL SCORE 5.0 — IMPORT YOUR RESUME TO SCORE THIS ROLE ·
+          <button type="button" class="link-quiet underline" @click="setView('profile')">PROFILE</button>
+        </p>
+      </div>
+
+      <div class="border-l border-white/8 pl-6 max-[1100px]:border-l-0 max-[1100px]:border-t max-[1100px]:border-white/8 max-[1100px]:pl-0 max-[1100px]:pt-4">
+        <template v-if="job.match_data && !job.match_data.no_profile">
+          <div class="dk-lbl">MATCH BREAKDOWN</div>
+          <div class="mt-2">
+            <MatchBreakdown :match="job.match_data" />
+          </div>
+
+          <template v-if="job.match_data.matched_skills.length">
+            <div class="dk-lbl mt-[18px]">MATCHED</div>
+            <div class="mt-2 flex flex-wrap gap-1.5">
+              <span
+                v-for="skill in job.match_data.matched_skills"
+                :key="skill"
+                class="dk-chip dk-chip-lime"
+                >{{ skill }}</span
+              >
+            </div>
+          </template>
+
+          <template v-if="job.match_data.missing_skills.length">
+            <div class="dk-lbl mt-3">MISSING</div>
+            <div class="mt-2 flex flex-wrap gap-1.5">
+              <span
+                v-for="skill in job.match_data.missing_skills.slice(0, 10)"
+                :key="skill"
+                class="dk-chip"
+                >{{ skill }}</span
+              >
+            </div>
+          </template>
+        </template>
+        <p v-else class="dk-lbl">NEUTRAL SCORE — NO RESUME</p>
+
+        <div class="mt-3.5 flex flex-wrap gap-2">
+          <button type="button" class="dk-btn dk-btn-primary" @click="openJob(job)">OPEN ROLE</button>
+          <button
+            v-if="job.status !== 'shortlisted' && job.status !== 'filtered_out'"
+            type="button"
+            class="dk-btn"
+            @click="updateJobStatus(job, 'shortlisted')"
+          >
+            SHORTLIST
+          </button>
+          <button
+            v-if="job.status !== 'applied'"
+            type="button"
+            class="dk-btn"
+            @click="updateJobStatus(job, 'applied')"
+          >
+            APPLIED
+          </button>
+          <button
+            v-if="job.status === 'dismissed' || job.status === 'filtered_out'"
+            type="button"
+            class="dk-btn"
+            @click="restore"
+          >
+            RESTORE
+          </button>
+          <button
+            v-else
+            type="button"
+            class="dk-btn"
+            @click="updateJobStatus(job, 'dismissed')"
+          >
+            DISMISS
+          </button>
+        </div>
+      </div>
+    </div>
+  </details>
+</template>

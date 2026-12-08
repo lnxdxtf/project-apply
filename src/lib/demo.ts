@@ -1,0 +1,424 @@
+/**
+ * Backend de demonstração para quando o frontend roda no navegador (`bun run dev`),
+ * sem Tauri. Mantém o app inteiramente navegável — útil para design e para o smoke test.
+ */
+import type {
+  Job,
+  JobsQuery,
+  LogEntry,
+  Profile,
+  RunSummary,
+  Settings,
+  Stats,
+  WorkerStatus,
+} from './types';
+
+const MINUTE = 60_000;
+const iso = (minutesAgo: number) => new Date(Date.now() - minutesAgo * MINUTE).toISOString();
+
+export const DEMO_CATALOG = [
+  'Rust', 'TypeScript', 'JavaScript', 'Vue', 'Nuxt', 'React', 'Node.js', 'Bun', 'Tauri',
+  'PostgreSQL', 'SQLite', 'Redis', 'Docker', 'AWS', 'Tailwind CSS', 'Playwright',
+  'Solidity', 'Ethereum', 'GraphQL', 'Elixir', 'Go', 'Python',
+];
+
+function job(partial: Partial<Job> & Pick<Job, 'id' | 'company' | 'title' | 'score'>): Job {
+  return {
+    source: 'ashby',
+    external_id: partial.id,
+    location: 'Remote',
+    remote: true,
+    salary: null,
+    url: 'https://example.com',
+    description: '',
+    posted_at: iso(120),
+    first_seen_at: iso(120),
+    last_seen_at: iso(30),
+    match_data: null,
+    status: 'new',
+    filter_reason: null,
+    applied_at: null,
+    notes: null,
+    ...partial,
+  } as Job;
+}
+
+export interface Demo {
+  jobs: Job[];
+  logs: LogEntry[];
+  settings: Settings;
+  profile: Profile | null;
+  status: WorkerStatus;
+  nextLogId: number;
+}
+
+const defaultSettings = (): Settings => ({
+  sources: {
+    ashby: ['linear', 'ramp'],
+    greenhouse: ['gitlab', 'coinbase'],
+    remoteok: true,
+    gupy_terms: ['desenvolvedor', 'engenheiro de software', 'backend', 'frontend'],
+    programathor: true,
+    himalayas: true,
+  },
+  schedule: { interval_minutes: 120, run_on_start: true, max_jobs_per_source: 250 },
+  filters: {
+    remote_only: true,
+    keywords_required: [],
+    keywords_blocked: [],
+    locations_allowed: [],
+    min_score: 5,
+    title_blocked: [],
+  },
+});
+
+export function createDemo(): Demo {
+  const jobs: Job[] = [
+    job({
+      id: 'demo-linear-fullstack',
+      source: 'ashby',
+      company: 'Linear',
+      title: 'Senior Fullstack Engineer',
+      location: 'Europe; North America',
+      score: 8.4,
+      posted_at: iso(140),
+      last_seen_at: iso(30),
+      description:
+        'We are looking for an experienced engineer to build product surfaces with TypeScript and Rust. Remote across Europe and North America.',
+      match_data: {
+        total: 8.4,
+        skills: 3.4,
+        title: 2.5,
+        seniority: 1.5,
+        remote: 1,
+        recency: 0.85,
+        matched_skills: ['Rust', 'TypeScript', 'Vue'],
+        missing_skills: ['Tauri', 'SQLite'],
+        reasons: ['3 skills in common', 'role match (fullstack)', 'seniority aligned'],
+        no_profile: false,
+      },
+    }),
+    job({
+      id: 'demo-gitlab-backend',
+      source: 'greenhouse',
+      company: 'GitLab',
+      title: 'Backend Engineer, Rust Tooling',
+      location: 'Remote, Brazil',
+      score: 6.9,
+      posted_at: iso(900),
+      last_seen_at: iso(300),
+      description: 'Rust, Kubernetes and PostgreSQL. Fully remote in LATAM.',
+      match_data: {
+        total: 6.9,
+        skills: 2.2,
+        title: 1.1,
+        seniority: 1.5,
+        remote: 1,
+        recency: 0.65,
+        matched_skills: ['Rust', 'SQLite'],
+        missing_skills: ['Vue', 'Tauri', 'TypeScript'],
+        reasons: ['2 skills in common', 'remote role'],
+        no_profile: false,
+      },
+    }),
+    job({
+      id: 'demo-ashby-staff-backend',
+      source: 'ashby',
+      company: 'Northwind',
+      title: 'Staff Backend Engineer, Payments',
+      location: 'New York, NY',
+      remote: false,
+      score: 5.5,
+      posted_at: iso(40 * 24 * 60),
+      last_seen_at: iso(35 * 24 * 60),
+      description: 'Payments platform: Go, Kafka and PostgreSQL. Hybrid NYC, 3 days on-site.',
+      match_data: {
+        total: 5.5,
+        skills: 1.6,
+        title: 2.5,
+        seniority: 1,
+        remote: 0.35,
+        recency: 0.25,
+        matched_skills: ['PostgreSQL', 'Redis'],
+        missing_skills: ['Rust', 'Vue'],
+        reasons: ['2 skills in common', 'role match (backend)', 'onsite/hybrid role'],
+        no_profile: false,
+      },
+    }),
+    job({
+      id: 'demo-remoteok-pm',
+      source: 'remoteok',
+      company: 'Intermedia',
+      title: 'Senior Product Manager',
+      location: 'Worldwide',
+      salary: '$120000 - $160000',
+      score: 2.1,
+      posted_at: iso(60),
+      last_seen_at: iso(10),
+      description: 'Own the AI product roadmap.',
+      status: 'filtered_out',
+      filter_reason: 'score 2.1 below minimum (5.0)',
+      match_data: {
+        total: 2.1,
+        skills: 0,
+        title: 0,
+        seniority: 0.7,
+        remote: 1,
+        recency: 1,
+        matched_skills: [],
+        missing_skills: ['Rust', 'TypeScript', 'Vue'],
+        reasons: ['no profile skill mentioned', 'role outside your area (product)'],
+        no_profile: false,
+      },
+    }),
+  ];
+
+  return {
+    jobs,
+    logs: [
+      {
+        id: 1,
+        ts: iso(13),
+        level: 'info',
+        scope: 'worker',
+        message: 'cycle #1 started (trigger: startup)',
+        meta: null,
+      },
+      {
+        id: 2,
+        ts: iso(12.6),
+        level: 'success',
+        scope: 'ashby:linear',
+        message: '41 jobs read — 2 new, 0 known',
+        meta: null,
+      },
+      {
+        id: 3,
+        ts: iso(12.4),
+        level: 'job',
+        scope: 'ashby:linear',
+        message: '★ new match 8.4/10 — Linear · Senior Fullstack Engineer',
+        meta: null,
+      },
+      {
+        id: 4,
+        ts: iso(12),
+        level: 'success',
+        scope: 'worker',
+        message: 'cycle #1 done: 41 fetched, 3 new, 1 filtered, 0 errors',
+        meta: null,
+      },
+    ],
+    nextLogId: 5,
+    settings: defaultSettings(),
+    profile: null,
+    status: {
+      running: false,
+      last_run_at: iso(12),
+      last_summary: {
+        run_id: 1,
+        trigger: 'demo',
+        started_at: iso(13),
+        finished_at: iso(12),
+        status: 'ok',
+        fetched: 41,
+        inserted: 3,
+        updated: 0,
+        filtered_out: 1,
+        errors: 0,
+        sources: [],
+      },
+      db_path: 'web mode (no SQLite)',
+      total_jobs: 3,
+      total_logs: 4,
+    },
+  };
+}
+
+// ------------------------------------------------------------------ consultas
+
+export function demoStats(demo: Demo): Stats {
+  const jobs = demo.jobs;
+  const scores = jobs.map((j) => j.score);
+  return {
+    total: jobs.length,
+    new: jobs.filter((j) => j.status === 'new').length,
+    filtered_out: jobs.filter((j) => j.status === 'filtered_out').length,
+    shortlisted: jobs.filter((j) => j.status === 'shortlisted').length,
+    applied: jobs.filter((j) => j.status === 'applied').length,
+    dismissed: jobs.filter((j) => j.status === 'dismissed').length,
+    avg_score: scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : 0,
+    best_score: scores.length ? Math.max(...scores) : 0,
+    last_24h: jobs.filter((j) => Date.now() - new Date(j.last_seen_at).getTime() < 86_400_000).length,
+  };
+}
+
+export function demoListJobs(demo: Demo, query: JobsQuery): Job[] {
+  const search = (query.search ?? '').trim().toLowerCase();
+  const minScore = query.min_score ?? 0;
+  const status = query.status ?? 'all';
+  const sources = query.sources ?? [];
+  const days = query.days ?? 0;
+  const cutoff = days > 0 ? Date.now() - days * 86_400_000 : null;
+
+  const filtered = demo.jobs.filter((j) => {
+    if (status !== 'all' && j.status !== status) return false;
+    if (j.score < minScore) return false;
+    if (sources.length && !sources.includes(j.source)) return false;
+    if (cutoff !== null) {
+      const date = new Date(j.posted_at ?? j.last_seen_at).getTime();
+      if (Number.isNaN(date) || date < cutoff) return false;
+    }
+    if (search) {
+      const haystack = `${j.title} ${j.company} ${j.description ?? ''}`.toLowerCase();
+      if (!haystack.includes(search)) return false;
+    }
+    return true;
+  });
+  const sorted = [...filtered];
+  switch (query.sort) {
+    case 'newest':
+      sorted.sort((a, b) => b.last_seen_at.localeCompare(a.last_seen_at) || b.score - a.score);
+      break;
+    case 'oldest':
+      sorted.sort((a, b) => a.last_seen_at.localeCompare(b.last_seen_at) || a.score - b.score);
+      break;
+    case 'score_asc':
+      sorted.sort((a, b) => a.score - b.score || b.last_seen_at.localeCompare(a.last_seen_at));
+      break;
+    default:
+      sorted.sort((a, b) => b.score - a.score || b.last_seen_at.localeCompare(a.last_seen_at));
+  }
+  return sorted.slice(0, query.limit ?? 300);
+}
+
+// ------------------------------------------------------------------- perfil
+
+export function demoParseProfile(text: string, filename?: string): Profile {
+  const lower = text.toLowerCase();
+  const skills = DEMO_CATALOG.filter((skill) => lower.includes(skill.toLowerCase()));
+  const seniority = /principal|staff/.test(lower)
+    ? 'staff'
+    : /tech lead|team lead|\blead\b/.test(lower)
+      ? 'lead'
+      : /senior|sênior|\bsr\.?\b/.test(lower)
+        ? 'senior'
+        : /pleno|mid-level|mid level/.test(lower)
+          ? 'mid'
+          : /junior|\bjr\.?\b|estagi/.test(lower)
+            ? 'junior'
+            : null;
+  const yearsMatch = /(\d{1,2})\s*\+?\s*(?:anos|years)/i.exec(text);
+  const languages = [
+    /portugu/i.test(text) ? 'Portuguese' : null,
+    /ingl[eê]s|english/i.test(text) ? 'English' : null,
+    /espanhol|spanish/i.test(text) ? 'Spanish' : null,
+  ].filter((l): l is string => Boolean(l));
+  const email = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.exec(text)?.[0] ?? null;
+  const firstLine = text.split('\n').map((l) => l.trim()).find((l) => l.length > 2 && !l.includes('@'));
+
+  return {
+    source_filename: filename ?? null,
+    full_name: firstLine ?? null,
+    email,
+    phone: null,
+    links: [],
+    skills,
+    seniority,
+    years_experience: yearsMatch ? Number(yearsMatch[1]) : null,
+    languages,
+    raw_text: text,
+    updated_at: new Date().toISOString(),
+  };
+}
+
+// -------------------------------------------------------------------- ciclo
+
+export function demoRunCycle(demo: Demo): RunSummary {
+  const now = new Date().toISOString();
+  const summary: RunSummary = {
+    run_id: (demo.status.last_summary?.run_id ?? 0) + 1,
+    trigger: 'manual',
+    started_at: now,
+    finished_at: now,
+    status: 'ok',
+    fetched: demo.jobs.length + 38,
+    inserted: 0,
+    updated: demo.jobs.length,
+    filtered_out: demo.jobs.filter((j) => j.status === 'filtered_out').length,
+    errors: 0,
+    sources: [
+      { source: 'ashby:linear', ok: true, fetched: 22, error: null },
+      { source: 'greenhouse:gitlab', ok: true, fetched: 215, error: null },
+      { source: 'remoteok', ok: true, fetched: 100, error: null },
+    ],
+  };
+  return summary;
+}
+
+export function pushDemoLog(demo: Demo, level: string, scope: string, message: string): LogEntry {
+  const entry: LogEntry = {
+    id: demo.nextLogId++,
+    ts: new Date().toISOString(),
+    level,
+    scope,
+    message,
+    meta: null,
+  };
+  demo.logs.push(entry);
+  if (demo.logs.length > 900) demo.logs.splice(0, demo.logs.length - 900);
+  return entry;
+}
+
+export function demoWorkerStatus(demo: Demo): WorkerStatus {
+  return {
+    ...demo.status,
+    total_jobs: demo.jobs.length,
+    total_logs: demo.logs.length,
+  };
+}
+
+// ------------------------------------------------------------- persistência
+
+const STORAGE_KEY = 'project-apply-demo-v2';
+
+/** Mantém settings/perfil/status das vagas entre reloads no modo web. */
+export function restoreDemo(demo: Demo) {
+  try {
+    const raw = globalThis.localStorage?.getItem(STORAGE_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw) as {
+      settings?: Settings;
+      profile?: Profile | null;
+      statuses?: Record<string, { status: string; filter_reason: string | null }>;
+    };
+    if (saved.settings) demo.settings = saved.settings;
+    if (saved.profile) demo.profile = saved.profile;
+    if (saved.statuses) {
+      for (const job of demo.jobs) {
+        const entry = saved.statuses[job.id];
+        if (entry) {
+          job.status = entry.status as Job['status'];
+          job.filter_reason = entry.filter_reason;
+        }
+      }
+    }
+  } catch {
+    /* storage indisponível: segue com os dados de fábrica */
+  }
+}
+
+export function persistDemo(demo: Demo) {
+  try {
+    const statuses: Record<string, { status: string; filter_reason: string | null }> = {};
+    for (const job of demo.jobs) {
+      statuses[job.id] = { status: job.status, filter_reason: job.filter_reason };
+    }
+    globalThis.localStorage?.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ settings: demo.settings, profile: demo.profile, statuses })
+    );
+  } catch {
+    /* ignore */
+  }
+}

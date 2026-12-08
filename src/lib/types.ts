@@ -1,0 +1,141 @@
+export interface ScoreBreakdown {
+  total: number;
+  skills: number;
+  title: number;
+  seniority: number;
+  remote: number;
+  recency: number;
+  matched_skills: string[];
+  missing_skills: string[];
+  reasons: string[];
+  no_profile: boolean;
+}
+
+export type JobStatus = 'new' | 'filtered_out' | 'shortlisted' | 'applied' | 'dismissed';
+
+export interface Job {
+  id: string;
+  source: string;
+  external_id: string;
+  company: string;
+  title: string;
+  location: string | null;
+  remote: boolean | null;
+  salary: string | null;
+  url: string;
+  description: string | null;
+  posted_at: string | null;
+  first_seen_at: string;
+  last_seen_at: string;
+  score: number;
+  match_data: ScoreBreakdown | null;
+  status: JobStatus;
+  filter_reason: string | null;
+  applied_at: string | null;
+  notes: string | null;
+}
+
+export interface LogEntry {
+  id: number;
+  ts: string;
+  level: 'info' | 'success' | 'warn' | 'error' | 'job' | string;
+  scope: string;
+  message: string;
+  meta: Record<string, unknown> | null;
+}
+
+export interface SourceSummary {
+  source: string;
+  ok: boolean;
+  fetched: number;
+  error: string | null;
+}
+
+export interface RunSummary {
+  run_id: number;
+  trigger: string;
+  started_at: string;
+  finished_at: string | null;
+  status: string;
+  fetched: number;
+  inserted: number;
+  updated: number;
+  filtered_out: number;
+  errors: number;
+  sources: SourceSummary[];
+}
+
+export interface Stats {
+  total: number;
+  new: number;
+  filtered_out: number;
+  shortlisted: number;
+  applied: number;
+  dismissed: number;
+  avg_score: number;
+  best_score: number;
+  last_24h: number;
+}
+
+export interface WorkerStatus {
+  running: boolean;
+  last_run_at: string | null;
+  last_summary: RunSummary | null;
+  db_path: string;
+  total_jobs: number;
+  total_logs: number;
+}
+
+export interface SourcesSettings {
+  ashby: string[];
+  greenhouse: string[];
+  remoteok: boolean;
+  gupy_terms: string[];
+  programathor: boolean;
+  himalayas: boolean;
+}
+
+export interface ScheduleSettings {
+  interval_minutes: number;
+  run_on_start: boolean;
+  max_jobs_per_source: number;
+}
+
+export interface FilterSettings {
+  remote_only: boolean;
+  keywords_required: string[];
+  keywords_blocked: string[];
+  locations_allowed: string[];
+  min_score: number;
+  title_blocked: string[];
+}
+
+export interface Settings {
+  sources: SourcesSettings;
+  schedule: ScheduleSettings;
+  filters: FilterSettings;
+}
+
+export interface Profile {
+  source_filename: string | null;
+  full_name: string | null;
+  email: string | null;
+  phone: string | null;
+  links: string[];
+  skills: string[];
+  seniority: string | null;
+  years_experience: number | null;
+  languages: string[];
+  raw_text: string;
+  updated_at: string | null;
+}
+
+export interface JobsQuery {
+  status?: string;
+  min_score?: number;
+  search?: string;
+  sort?: string;
+  limit?: number;
+  sources?: string[];
+  days?: number | null;
+}

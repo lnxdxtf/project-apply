@@ -1,0 +1,37 @@
+{
+  "name": "project-apply",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "farm",
+    "build": "farm build",
+    "preview": "farm preview",
+    "tauri": "tauri",
+    "typecheck": "vue-tsc --noEmit",
+    "smoke": "bun run scripts/smoke.ts",
+    "app:dev": "tauri dev",
+    "app:build": "tauri build"
+  },
+  "dependencies": {
+    "@farmfe/js-plugin-postcss": "^2.0.2",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tauri-apps/plugin-opener": "^2.7.3",
+    "postcss": "^8.5.34",
+    "tailwindcss": "^4.3.5",
+    "vue": "^3.5.0"
+  },
+  "devDependencies": {
+    "@farmfe/cli": "^2.0.0",
+    "@farmfe/core": "^2.0.2",
+    "@farmfe/js-plugin-vue": "^3.13.0",
+    "@jridgewell/gen-mapping": "^0.3.13",
+    "@jridgewell/trace-mapping": "^0.3.31",
+    "@tauri-apps/cli": "^2.13.0",
+    "@vue/compiler-sfc": "^3.5.47",
+    "typescript": "^5.9.0",
+    "vue-tsc": "^3.0.0"
+  }
+}

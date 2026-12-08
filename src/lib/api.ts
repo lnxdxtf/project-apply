@@ -1,0 +1,45 @@
+import { invoke } from '@tauri-apps/api/core';
+import type {
+  Job,
+  JobsQuery,
+  LogEntry,
+  Profile,
+  RunSummary,
+  Settings,
+  Stats,
+  WorkerStatus,
+} from './types';
+
+export const IS_TAURI =
+  typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+
+async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  if (!IS_TAURI) {
+    throw new Error('Comandos nativos só funcionam no app Tauri (npm run app:dev).');
+  }
+  return invoke<T>(cmd, args);
+}
+
+export const api = {
+  getJobs: (query?: JobsQuery) => call<Job[]>('get_jobs', { query }),
+  getJob: (id: string) => call<Job | null>('get_job', { id }),
+  setJobStatus: (id: string, status: string) =>
+    call<void>('set_job_status', { id, status }),
+  getStats: () => call<Stats>('get_stats'),
+  getSettings: () => call<Settings>('get_settings'),
+  updateSettings: (settings: Settings) =>
+    call<Settings>('update_settings', { settings }),
+  getProfile: () => call<Profile | null>('get_profile'),
+  getSkillCatalog: () => call<string[]>('get_skill_catalog'),
+  importCv: (path: string) => call<Profile>('import_cv', { path }),
+  setCvText: (text: string, filename?: string) =>
+    call<Profile>('set_cv_text', { text, filename }),
+  updateProfile: (profile: Profile) =>
+    call<Profile>('update_profile', { profile }),
+  runCycleNow: () => call<void>('run_cycle_now'),
+  getStatus: () => call<WorkerStatus>('get_status'),
+  getRuns: (limit = 20) => call<RunSummary[]>('get_runs', { limit }),
+  rescoreAll: () => call<number>('rescore_all'),
+  getLogs: (limit = 400) => call<LogEntry[]>('get_logs', { limit }),
+  clearLogs: () => call<void>('clear_logs'),
+};

@@ -1,0 +1,460 @@
+﻿<script setup lang="ts">
+import { computed, reactive, ref, watch } from 'vue';
+
+import { rescoreAll, saveSettings, splitList, state } from '../lib/store';
+import type { Settings } from '../lib/types';
+
+const draft = reactive<Settings>({
+  sources: {
+    ashby: [],
+    greenhouse: [],
+    remoteok: true,
+    gupy_terms: [],
+    programathor: true,
+    himalayas: true,
+  },
+  schedule: { interval_minutes: 120, run_on_start: true, max_jobs_per_source: 250 },
+  filters: {
+    remote_only: false,
+    keywords_required: [],
+    keywords_blocked: [],
+    locations_allowed: [],
+    min_score: 0,
+    title_blocked: [],
+  },
+});
+
+const addInput = ref<Record<string, string>>({});
+const saving = ref(false);
+
+function snapshot(): Settings {
+  return JSON.parse(JSON.stringify(state.settings ?? draft)) as Settings;
+}
+
+function reset() {
+  const source = snapshot();
+  Object.assign(draft, source);
+  draft.sources = {
+    ...source.sources,
+    ashby: [...source.sources.ashby],
+    greenhouse: [...source.sources.greenhouse],
+    gupy_terms: [...source.sources.gupy_terms],
+  };
+  draft.schedule = { ...source.schedule };
+  draft.filters = {
+    ...source.filters,
+    keywords_required: [...source.filters.keywords_required],
+    keywords_blocked: [...source.filters.keywords_blocked],
+    locations_allowed: [...source.filters.locations_allowed],
+    title_blocked: [...source.filters.title_blocked],
+  };
+  addInput.value = {};
+}
+
+watch(() => state.settings, reset, { immediate: true, deep: true });
+
+const minScore = computed(() => draft.filters.min_score);
+
+function setMinScore(value: number) {
+  draft.filters.min_score = minScore.value === value ? 0 : value;
+}
+
+function addItem(key: string, list: string[]) {
+  const value = (addInput.value[key] ?? '').trim();
+  if (!value) return;
+  for (const item of splitList(value)) {
+    if (!list.some((existing) => existing.toLowerCase() === item.toLowerCase())) list.push(item);
+  }
+  addInput.value[key] = '';
+}
+
+function removeItem(list: string[], item: string) {
+  const index = list.indexOf(item);
+  if (index >= 0) list.splice(index, 1);
+}
+
+async function save() {
+  saving.value = true;
+  try {
+    await saveSettings(JSON.parse(JSON.stringify(draft)) as Settings);
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <section aria-label="Settings" data-testid="view-settings">
+    <div class="flex items-end justify-between gap-8 border-b border-white/8 pb-[22px] max-[900px]:flex-col max-[900px]:items-start">
+      <div>
+        <div class="dk-eyebrow">MACHINE CONFIG // LOCAL</div>
+        <h1 class="dk-h1">SETTINGS</h1>
+        <p class="dk-sub">STORED IN SQLITE · APPLIES TO THE NEXT CYCLE</p>
+      </div>
+      <div class="flex shrink-0 gap-2 pb-1.5">
+        <button type="button" class="dk-btn" data-testid="settings-reset" @click="reset">RESET</button>
+        <button type="button" class="dk-btn dk-btn-primary" data-testid="settings-save" :disabled="saving" @click="save">
+          {{ saving ? 'SAVING…' : 'SAVE' }}
+        </button>
+      </div>
+    </div>
+
+    <!-- 01 SOURCES -->
+    <div class="mt-8 flex items-baseline gap-3 border-b border-white/8 pb-2.5" data-testid="section-sources">
+      <b class="font-mono text-[10px] tracking-[0.14em] text-lime">01</b>
+      <h2 class="m-0 text-[16px] font-semibold uppercase tracking-[0.04em]">SOURCES</h2>
+    </div>
+
+    <div class="grid grid-cols-2 gap-3 max-[1100px]:grid-cols-1">
+      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Ashby slugs</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">jobs.ashbyhq.com/&lt;slug&gt;</small>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button
+            v-for="slug in draft.sources.ashby"
+            :key="slug"
+            type="button"
+            class="dk-chip dk-chip-lime"
+            :data-testid="`ashby-${slug}`"
+            @click="removeItem(draft.sources.ashby, slug)"
+          >
+            {{ slug }} ×
+          </button>
+          <input
+            v-model="addInput.ashby"
+            class="dk-input w-[110px]"
+            placeholder="+ ADD"
+            data-testid="ashby-add"
+            @keyup.enter="addItem('ashby', draft.sources.ashby)"
+          />
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Greenhouse tokens</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">boards.greenhouse.io/&lt;token&gt;</small>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button
+            v-for="token in draft.sources.greenhouse"
+            :key="token"
+            type="button"
+            class="dk-chip"
+            :data-testid="`greenhouse-${token}`"
+            @click="removeItem(draft.sources.greenhouse, token)"
+          >
+            {{ token }} ×
+          </button>
+          <input
+            v-model="addInput.greenhouse"
+            class="dk-input w-[110px]"
+            placeholder="+ ADD"
+            data-testid="greenhouse-add"
+            @keyup.enter="addItem('greenhouse', draft.sources.greenhouse)"
+          />
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between gap-4 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">RemoteOK feed</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">PUBLIC FEED · POLLED EVERY CYCLE</small>
+        </div>
+        <button
+          type="button"
+          class="dk-toggle"
+          :class="{ on: draft.sources.remoteok }"
+          :aria-pressed="draft.sources.remoteok"
+          aria-label="RemoteOK feed"
+          data-testid="remoteok-toggle"
+          @click="draft.sources.remoteok = !draft.sources.remoteok"
+        ></button>
+      </div>
+
+      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Gupy terms</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">PORTAL PUBLIC SEARCH · BRAZIL · EMPTY DISABLES</small>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button
+            v-for="term in draft.sources.gupy_terms"
+            :key="term"
+            type="button"
+            class="dk-chip dk-chip-lime"
+            :data-testid="`gupy-term-${term}`"
+            @click="removeItem(draft.sources.gupy_terms, term)"
+          >
+            {{ term }} ×
+          </button>
+          <input
+            v-model="addInput.gupy"
+            class="dk-input w-[130px]"
+            placeholder="+ TERM"
+            data-testid="gupy-add"
+            @keyup.enter="addItem('gupy', draft.sources.gupy_terms)"
+          />
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between gap-4 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Programathor</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">BRAZILIAN BOARD · LISTING + DETAIL PAGES</small>
+        </div>
+        <button
+          type="button"
+          class="dk-toggle"
+          :class="{ on: draft.sources.programathor }"
+          :aria-pressed="draft.sources.programathor"
+          aria-label="Programathor"
+          data-testid="programathor-toggle"
+          @click="draft.sources.programathor = !draft.sources.programathor"
+        ></button>
+      </div>
+
+      <div class="flex items-center justify-between gap-4 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Himalayas</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">GLOBAL REMOTE · KEEPS ROLES OPEN TO BRAZIL/LATAM/WORLDWIDE</small>
+        </div>
+        <button
+          type="button"
+          class="dk-toggle"
+          :class="{ on: draft.sources.himalayas }"
+          :aria-pressed="draft.sources.himalayas"
+          aria-label="Himalayas"
+          data-testid="himalayas-toggle"
+          @click="draft.sources.himalayas = !draft.sources.himalayas"
+        ></button>
+      </div>
+    </div>
+
+    <!-- 02 SCHEDULE -->
+    <div class="mt-8 flex items-baseline gap-3 border-b border-white/8 pb-2.5" data-testid="section-schedule">
+      <b class="font-mono text-[10px] tracking-[0.14em] text-lime">02</b>
+      <h2 class="m-0 text-[16px] font-semibold uppercase tracking-[0.04em]">SCHEDULE</h2>
+    </div>
+
+    <div class="grid grid-cols-2 gap-3 max-[1100px]:grid-cols-1">
+      <div class="flex items-center justify-between gap-4 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Interval</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">MINUTES BETWEEN CYCLES · 0 DISABLES</small>
+        </div>
+        <input
+          v-model.number="draft.schedule.interval_minutes"
+          type="number"
+          min="0"
+          step="5"
+          class="w-[92px] border border-white/18 bg-transparent px-2.5 py-[7px] text-right font-mono text-[11px] outline-none focus:border-blue"
+          data-testid="interval-input"
+        />
+      </div>
+
+      <div class="flex items-center justify-between gap-4 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Run on start</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">TRIGGER A CYCLE WHEN THE APP OPENS</small>
+        </div>
+        <button
+          type="button"
+          class="dk-toggle"
+          :class="{ on: draft.schedule.run_on_start }"
+          :aria-pressed="draft.schedule.run_on_start"
+          aria-label="Run on start"
+          data-testid="run-on-start-toggle"
+          @click="draft.schedule.run_on_start = !draft.schedule.run_on_start"
+        ></button>
+      </div>
+
+      <div class="flex items-center justify-between gap-4 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Max per source</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">HARD CAP FOR EACH FETCH</small>
+        </div>
+        <input
+          v-model.number="draft.schedule.max_jobs_per_source"
+          type="number"
+          min="1"
+          max="1000"
+          class="w-[92px] border border-white/18 bg-transparent px-2.5 py-[7px] text-right font-mono text-[11px] outline-none focus:border-blue"
+          data-testid="max-per-source-input"
+        />
+      </div>
+    </div>
+
+    <!-- 03 FILTERS -->
+    <div class="mt-8 flex items-baseline gap-3 border-b border-white/8 pb-2.5" data-testid="section-filters">
+      <b class="font-mono text-[10px] tracking-[0.14em] text-lime">03</b>
+      <h2 class="m-0 text-[16px] font-semibold uppercase tracking-[0.04em]">FILTERS</h2>
+    </div>
+
+    <div class="grid grid-cols-2 gap-3 max-[1100px]:grid-cols-1">
+      <div class="flex items-center justify-between gap-4 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Remote only</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">DISCARD ONSITE AND HYBRID ROLES</small>
+        </div>
+        <button
+          type="button"
+          class="dk-toggle"
+          :class="{ on: draft.filters.remote_only }"
+          :aria-pressed="draft.filters.remote_only"
+          aria-label="Remote only"
+          data-testid="remote-only-toggle"
+          @click="draft.filters.remote_only = !draft.filters.remote_only"
+        ></button>
+      </div>
+
+      <div class="flex items-center justify-between gap-4 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Minimum score</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">BELOW THIS THE ROLE IS KEPT AS FILTERED</small>
+        </div>
+        <div class="flex items-center gap-3">
+          <span class="font-mono text-[10.5px] tabular text-paper" data-testid="settings-min-score">{{ minScore.toFixed(1) }}</span>
+          <span class="dk-ticks" role="group" aria-label="Minimum score">
+            <button
+              v-for="tick in 10"
+              :key="tick"
+              type="button"
+              class="dk-tick"
+              :class="{ on: minScore >= tick }"
+              :data-testid="`settings-min-score-tick-${tick}`"
+              :aria-label="`Minimum score ${tick}`"
+              :aria-pressed="minScore >= tick"
+              @click="setMinScore(tick)"
+            ></button>
+          </span>
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Required keywords</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">MUST APPEAR IN TITLE OR DESCRIPTION</small>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button
+            v-for="keyword in draft.filters.keywords_required"
+            :key="keyword"
+            type="button"
+            class="dk-chip dk-chip-lime"
+            @click="removeItem(draft.filters.keywords_required, keyword)"
+          >
+            {{ keyword }} ×
+          </button>
+          <input
+            v-model="addInput.required"
+            class="dk-input w-[110px]"
+            placeholder="+ ADD"
+            data-testid="required-add"
+            @keyup.enter="addItem('required', draft.filters.keywords_required)"
+          />
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Blocked keywords</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">ANY MATCH FILTERS THE ROLE OUT</small>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button
+            v-for="keyword in draft.filters.keywords_blocked"
+            :key="keyword"
+            type="button"
+            class="dk-chip dk-chip-err"
+            @click="removeItem(draft.filters.keywords_blocked, keyword)"
+          >
+            {{ keyword }} ×
+          </button>
+          <input
+            v-model="addInput.blocked"
+            class="dk-input w-[110px]"
+            placeholder="+ ADD"
+            data-testid="blocked-add"
+            @keyup.enter="addItem('blocked', draft.filters.keywords_blocked)"
+          />
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Allowed locations</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">EMPTY MEANS ANY LOCATION</small>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button
+            v-for="location in draft.filters.locations_allowed"
+            :key="location"
+            type="button"
+            class="dk-chip"
+            @click="removeItem(draft.filters.locations_allowed, location)"
+          >
+            {{ location }} ×
+          </button>
+          <input
+            v-model="addInput.locations"
+            class="dk-input w-[110px]"
+            placeholder="+ ADD"
+            data-testid="locations-add"
+            @keyup.enter="addItem('locations', draft.filters.locations_allowed)"
+          />
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Blocked titles</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">ROLES WITH THESE WORDS IN THE TITLE ARE FILTERED</small>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button
+            v-for="title in draft.filters.title_blocked"
+            :key="title"
+            type="button"
+            class="dk-chip"
+            @click="removeItem(draft.filters.title_blocked, title)"
+          >
+            {{ title }} ×
+          </button>
+          <input
+            v-model="addInput.titles"
+            class="dk-input w-[110px]"
+            placeholder="+ ADD"
+            data-testid="titles-add"
+            @keyup.enter="addItem('titles', draft.filters.title_blocked)"
+          />
+        </div>
+      </div>
+    </div>
+
+    <!-- 04 MAINTENANCE -->
+    <div class="mt-8 flex items-baseline gap-3 border-b border-white/8 pb-2.5" data-testid="section-danger">
+      <b class="font-mono text-[10px] tracking-[0.14em] text-err">04</b>
+      <h2 class="m-0 text-[16px] font-semibold uppercase tracking-[0.04em]">MAINTENANCE</h2>
+    </div>
+
+    <div class="flex items-center justify-between gap-4 border border-white/8 bg-surface p-4 max-[900px]:flex-col max-[900px]:items-start">
+      <div>
+        <b class="block text-[13px] font-medium">Rescore all jobs</b>
+        <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">RECOMPUTES SCORE AND FILTERS FOR EVERY STORED ROLE · KEEPS YOUR STATUSES</small>
+      </div>
+      <button type="button" class="dk-btn dk-btn-danger" :disabled="state.busy" data-testid="rescore-all" @click="rescoreAll">
+        RESCORE NOW
+      </button>
+    </div>
+
+    <div class="mt-4 flex items-center justify-between gap-4 border-t border-white/8 py-4 font-mono text-[9.5px] uppercase tracking-[0.14em] text-dim max-[900px]:flex-col max-[900px]:items-start">
+      <span class="truncate" :title="state.status?.db_path">DATABASE · {{ state.status?.db_path ?? '—' }}</span>
+      <button type="button" class="dk-btn dk-btn-primary" :disabled="saving" @click="save">
+        {{ saving ? 'SAVING…' : 'SAVE' }}
+      </button>
+    </div>
+  </section>
+</template>

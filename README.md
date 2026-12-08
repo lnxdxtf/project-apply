@@ -1,0 +1,154 @@
+# Project Apply
+
+App desktop **local-first** para descobrir vagas, pontuar o match com o seu currículo de 0 a 10
+e acompanhar tudo em tempo real.
+
+- **Frontend:** Vue 3 + TypeScript + Farm + **Tailwind CSS 4** (via `@tailwindcss/postcss`)
+- **Design:** "Terminal Line" — dark, hairlines de 8%/18%, cor só em texto, tipografia
+  Archivo condensada (`wdth 70`) + JetBrains Mono. UI em inglês; os anúncios ficam no idioma da fonte.
+- **Compilador de SFC:** `@farmfe/js-plugin-vue` (compilador oficial `@vue/compiler-sfc`)
+- **Backend:** Rust + Tauri v2
+- **Banco:** SQLite local (criado automaticamente na primeira execução)
+- **Worker:** roda junto com o app, com agenda configurável
+
+> Nota: usamos o plugin JS de Vue, não o plugin Rust (`@farmfe/plugin-vue`/fervid).
+> O fervid 2.0.1 não emite `patchFlag` em parte dos nós, então textos interpolados,
+> listas e `v-model` paravam de atualizar sem reload.
+
+## Como rodar
+
+```bash
+bun install
+bun run app:dev     # app desktop em modo desenvolvimento
+bun run build       # build do frontend
+bun run typecheck   # checagem de tipos do frontend
+```
+
+Rodar só o frontend (com dados de demonstração, sem backend):
+
+```bash
+bun run dev         # http://localhost:1420
+```
+
+No modo web o app usa um backend de demonstração em memória (vagas, perfil, logs e
+configurações), com settings/perfil persistidos em `localStorage` entre reloads.
+
+Smoke test (navegador de verdade, sem baixar browser):
+
+```bash
+bun run smoke
+```
+
+Sobe o dev server e o Edge/Chrome headless se preciso, dirige o app via CDP e valida
+navegação, reatividade, filtros, import de currículo e persistência. Screenshots em
+`%TEMP%\opencode\smoke`.
+
+Cargo:
+
+```bash
+cd src-tauri
+cargo test          # testes de scoring / parsing
+cargo check
+```
+
+## O que já funciona (MVP)
+1. **SQLite automático** em `%APPDATA%\com.projectapply.desktop\project-apply.sqlite3`
+   (migrações `CREATE TABLE IF NOT EXISTS` na inicialização).
+2. **Worker embutido** que:
+   - consulta as fontes habilitadas em paralelo;
+   - normaliza, deduplica e grava as vagas;
+   - pontua cada vaga de 0 a 10 e aplica os filtros must-have;
+   - emite logs ao vivo (`worker-log`), resumo de ciclo (`worker-run`) e atualização de vagas.
+3. **Agendador** com intervalo em minutos e `run_on_start`.
+4. **Currículo:** importa PDF (extração de texto em Rust), detecta skills, senioridade,
+   anos de experiência, idiomas, e-mail, telefone e links. Também aceita texto colado.
+5. **Filtros configuráveis:** somente remoto, termos obrigatórios, termos bloqueados,
+   localizações aceitas, cargos bloqueados e score mínimo.
+6. **Busca e filtros da lista:** status, score mínimo, fontes (Ashby/Greenhouse/RemoteOK),
+   data de publicação (24h/7d/30d), keywords (add/remove) e ordenação por score ou mais recente.
+7. **UI:** lista de vagas com score, stacks detectadas, status detalhado (not applied/applied/…),
+   detalhamento do match, ações (abrir/favoritar/aplicado/dispensar), currículo, logs ao vivo
+   e configurações em grid.
+8. **Janela própria:** `decorations: false` + titlebar do design (drag region, minimizar,
+   maximizar, fechar) — sem a barra nativa do Windows.
+
+## Fontes (v1, tudo API pública, sem login)
+
+| Fonte | Endpoint | Config |
+| --- | --- | --- |
+| Ashby | `api.ashbyhq.com/posting-api/job-board/<slug>` | lista de slugs |
+| Greenhouse | `boards-api.greenhouse.io/v1/boards/<token>/jobs?content=true` | lista de tokens |
+| RemoteOK | `remoteok.com/api` | liga/desliga |
+| **Gupy** | `portal.gupy.io/job-search/term=<termo>?page=N` (`__NEXT_DATA__`) | termos de busca |
+| **Programathor** | listagem `programathor.com.br/jobs?page=N` + página de detalhe | liga/desliga |
+| **Himalayas** | `himalayas.app/jobs/api` (JSON, cursor) | liga/desliga |
+
+Para achar o slug do Ashby: `https://jobs.ashbyhq.com/<slug>`.
+Para Greenhouse: `https://boards.greenhouse.io/<token>`.
+
+**Brasil**: Gupy é o maior ATS do país — o worker consulta o portal público com os termos
+configurados (default: desenvolvedor, engenheiro de software, backend, frontend, full stack, dados).
+Programathor é um board brasileiro (listagem + detalhe). Himalayas é global; o adapter mantém
+só vagas abertas para Brazil/LatAm/worldwide.
+
+Na primeira execução após esta versão, um filtro `locations_allowed` que contenha apenas
+"BRAZIL" é ampliado para `brazil, brasil, latam, remote, anywhere, worldwide` (flag
+`locations_broadened`), senão as vagas remotas globais seriam descartadas.
+
+## Como o score é calculado
+
+| Componente | Peso máx. | Regra |
+| --- | --- | --- |
+| Skills | 4.0 | 0.8 por skill do perfil citada na vaga (cap 3.8) + 0.2 por skill no título (cap 0.4) |
+| Cargo | 2.5 | mesma área 2.5 · área tech adjacente 1.8 · fora da área 0 |
+| Senioridade | 1.5 | igual 1.5 · 1 nível de distância 1.0 · 2 níveis 0.4 · 3+ 0 |
+
+Áreas reconhecidas: engenharia, frontend, backend, fullstack, mobile, web3, devops/infra, dados, IA/ML, segurança, QA, design.
+Cargos de vendas, marketing, suporte, produto e jurídico recebem 0 nesse componente.
+"Senior / Staff" conta como senior (o menor nível citado no título).
+| Remoto | 1.0 | remoto 1.0 · presencial/híbrido 0.35 |
+| Recência | 1.0 | ≤3d 1.0 · ≤7d 0.85 · ≤14d 0.65 · ≤30d 0.45 · antiga 0.25 |
+
+Sem currículo importado o score é neutro (5.0) e isso fica explícito na UI e nos logs.
+
+Vagas que falham em um filtro viram `filtered_out` com o motivo salvo — nada é descartado.
+
+## Estrutura
+
+```
+src/                      # Vue 3 + TS
+src/App.vue               # shell: topbar sticky + views + toast + boot
+src/style.css             # Tailwind 4 (@import) + @theme tokens + classes do design
+src/components/           # AppTopbar, StatsStrip, FilterBar, JobRow, MatchBreakdown,
+                          # StatusPill, WorkerCard, LogTerminal
+src/views/                # JobsView, ProfileView, SettingsView, LogsView
+src/lib/api.ts            # wrappers de invoke()
+src/lib/store.ts          # estado reativo + eventos do Tauri (única fonte de lógica)
+src/lib/demo.ts           # backend de demonstração (modo web) + persistência local
+scripts/smoke.ts          # E2E via CDP (Edge/Chrome headless)
+scripts/cdp.ts            # driver CDP sem dependências
+src-tauri/src/
+  db.rs                   # schema SQLite + consultas
+  worker/mod.rs           # ciclo, agendador, logs
+  worker/sources.rs       # Ashby / Greenhouse / RemoteOK
+  score.rs                # pontuação e filtros
+  profile.rs              # parsing de PDF/currículo + catálogo de skills
+  text.rs                 # HTML -> texto (entidades duplas inclusas)
+  commands.rs             # comandos expostos ao frontend
+```
+
+## Design (Terminal Line)
+
+- Tokens em `@theme` (`src/style.css`): `ink`, `surface`, `raised`, `paper`, `muted`,
+  `dim`, `lime`, `blue`, `err`. Hairlines via `border-white/8` e `/18`.
+- Sem sombras, gradientes, glow ou cantos arredondados (>2px). Botão primário = branco com texto preto.
+- Lime e blue só como cor de texto. `AÇÕES` ficam no corpo do accordion — nunca dentro do `<summary>`.
+- `prefers-reduced-motion` respeitado no pulse do LIVE e nas transições.
+- `data-testid` estável em todas as peças usadas pelo smoke test.
+
+## Próximos passos (fora do MVP)
+
+- Score por LLM opcional (com chave do usuário) + geração de cover letter.
+- Aplicação via ATS (Greenhouse/Lever/Ashby) e envio por e-mail quando o anúncio tiver contato.
+- Mais fontes: Lever, Workable, Remotive, We Work Remotely.
+- Deduplicação entre fontes (mesma vaga em boards diferentes).

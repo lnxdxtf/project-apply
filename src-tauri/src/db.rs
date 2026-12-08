@@ -1,0 +1,564 @@
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+
+use chrono::Utc;
+use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter, types::Value};
+
+use crate::error::{AppError, AppResult};
+use crate::models::{Job, JobsQuery, LogEntry, RunSummary, Stats};
+use crate::profile::Profile;
+use crate::settings::Settings;
+
+const JOB_COLUMNS: &str = "id, source, external_id, company, title, location, remote, salary, url, \
+     description, posted_at, first_seen_at, last_seen_at, score, match_data, status, \
+     filter_reason, applied_at, notes";
+
+pub struct Db {
+    conn: Mutex<Connection>,
+    path: PathBuf,
+}
+
+/// One row produced by a rescore pass (see `Db::apply_rescore`).
+pub struct RescoreRow {
+    pub id: String,
+    pub score: f32,
+    pub match_data: String,
+    pub status: String,
+    pub filter_reason: Option<String>,
+}
+
+impl Db {
+    pub fn open(path: impl AsRef<Path>) -> AppResult<Self> {
+        let path = path.as_ref().to_path_buf();
+        let conn = Connection::open(&path)?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        let db = Self {
+            conn: Mutex::new(conn),
+            path,
+        };
+        db.migrate()?;
+        Ok(db)
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    fn lock(&self) -> AppResult<MutexGuard<'_, Connection>> {
+        self.conn
+            .lock()
+            .map_err(|_| AppError("banco de dados travado".into()))
+    }
+
+    fn migrate(&self) -> AppResult<()> {
+        let conn = self.lock()?;
+        conn.execute_batch(
+            r#"
+            CREATE TABLE IF NOT EXISTS settings (
+                key   TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS profile (
+                id         INTEGER PRIMARY KEY CHECK (id = 1),
+                data       TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS jobs (
+                id            TEXT PRIMARY KEY,
+                source        TEXT NOT NULL,
+                external_id   TEXT NOT NULL,
+                company       TEXT NOT NULL,
+                title         TEXT NOT NULL,
+                location      TEXT,
+                remote        INTEGER,
+                salary        TEXT,
+                url           TEXT NOT NULL,
+                description   TEXT,
+                posted_at     TEXT,
+                first_seen_at TEXT NOT NULL,
+                last_seen_at  TEXT NOT NULL,
+                score         REAL NOT NULL DEFAULT 0,
+                match_data    TEXT,
+                status        TEXT NOT NULL DEFAULT 'new',
+                filter_reason TEXT,
+                applied_at    TEXT,
+                notes         TEXT
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_jobs_score ON jobs(score DESC);
+            CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status);
+            CREATE INDEX IF NOT EXISTS idx_jobs_seen ON jobs(last_seen_at DESC);
+
+            CREATE TABLE IF NOT EXISTS logs (
+                id      INTEGER PRIMARY KEY AUTOINCREMENT,
+                ts      TEXT NOT NULL,
+                level   TEXT NOT NULL,
+                scope   TEXT NOT NULL,
+                message TEXT NOT NULL,
+                meta    TEXT
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_logs_id ON logs(id DESC);
+
+            CREATE TABLE IF NOT EXISTS worker_runs (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                trigger     TEXT NOT NULL,
+                started_at  TEXT NOT NULL,
+                finished_at TEXT,
+                status      TEXT NOT NULL,
+                summary     TEXT
+            );
+            "#,
+        )?;
+        Ok(())
+    }
+
+    // ---------------------------------------------------------------- settings
+
+    pub fn get_settings(&self) -> AppResult<Settings> {
+        let conn = self.lock()?;
+        let raw: Option<String> = conn
+            .query_row(
+                "SELECT value FROM settings WHERE key = 'settings'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(raw
+            .and_then(|v| serde_json::from_str::<Settings>(&v).ok())
+            .unwrap_or_default())
+    }
+
+    pub fn has_settings(&self) -> AppResult<bool> {
+        let conn = self.lock()?;
+        Ok(conn
+            .query_row("SELECT 1 FROM settings WHERE key = 'settings'", [], |_| {
+                Ok(())
+            })
+            .optional()?
+            .is_some())
+    }
+
+    /// Small boolean flags stored alongside settings (used by one-off migrations).
+    pub fn get_flag(&self, key: &str) -> AppResult<bool> {
+        let conn = self.lock()?;
+        let raw: Option<String> = conn
+            .query_row(
+                "SELECT value FROM settings WHERE key = ?1",
+                params![format!("flag.{key}")],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(raw.as_deref() == Some("1"))
+    }
+
+    pub fn set_flag(&self, key: &str, value: bool) -> AppResult<()> {
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![format!("flag.{key}"), if value { "1" } else { "0" }],
+        )?;
+        Ok(())
+    }
+
+    pub fn save_settings(&self, settings: &Settings) -> AppResult<()> {
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('settings', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![serde_json::to_string(settings)?],
+        )?;
+        Ok(())
+    }
+
+    // ----------------------------------------------------------------- profile
+
+    pub fn get_profile(&self) -> AppResult<Option<Profile>> {
+        let conn = self.lock()?;
+        let raw: Option<String> = conn
+            .query_row("SELECT data FROM profile WHERE id = 1", [], |r| r.get(0))
+            .optional()?;
+        Ok(raw.and_then(|v| serde_json::from_str::<Profile>(&v).ok()))
+    }
+
+    pub fn save_profile(&self, profile: &Profile) -> AppResult<()> {
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO profile (id, data, updated_at) VALUES (1, ?1, ?2)
+             ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
+            params![serde_json::to_string(profile)?, Utc::now().to_rfc3339()],
+        )?;
+        Ok(())
+    }
+
+    // -------------------------------------------------------------------- jobs
+
+    pub fn upsert_job(&self, job: &Job) -> AppResult<bool> {
+        let conn = self.lock()?;
+        let exists: bool = conn
+            .query_row("SELECT 1 FROM jobs WHERE id = ?1", params![job.id], |_| {
+                Ok(())
+            })
+            .optional()?
+            .is_some();
+
+        if exists {
+            conn.execute(
+                "UPDATE jobs SET
+                    company = ?2, title = ?3, location = ?4, remote = ?5, salary = ?6,
+                    url = ?7, description = ?8, posted_at = ?9, last_seen_at = ?10,
+                    score = ?11, match_data = ?12, filter_reason = ?13,
+                    status = CASE WHEN status IN ('applied','dismissed','shortlisted')
+                                  THEN status ELSE ?14 END
+                 WHERE id = ?1",
+                params![
+                    job.id,
+                    job.company,
+                    job.title,
+                    job.location,
+                    job.remote,
+                    job.salary,
+                    job.url,
+                    job.description,
+                    job.posted_at,
+                    job.last_seen_at,
+                    job.score,
+                    job.match_data
+                        .as_ref()
+                        .map(serde_json::to_string)
+                        .transpose()?,
+                    job.filter_reason,
+                    job.status,
+                ],
+            )?;
+            Ok(false)
+        } else {
+            conn.execute(
+                "INSERT INTO jobs (id, source, external_id, company, title, location, remote,
+                    salary, url, description, posted_at, first_seen_at, last_seen_at, score,
+                    match_data, status, filter_reason, applied_at, notes)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
+                params![
+                    job.id,
+                    job.source,
+                    job.external_id,
+                    job.company,
+                    job.title,
+                    job.location,
+                    job.remote,
+                    job.salary,
+                    job.url,
+                    job.description,
+                    job.posted_at,
+                    job.first_seen_at,
+                    job.last_seen_at,
+                    job.score,
+                    job.match_data.as_ref().map(serde_json::to_string).transpose()?,
+                    job.status,
+                    job.filter_reason,
+                    job.applied_at,
+                    job.notes,
+                ],
+            )?;
+            Ok(true)
+        }
+    }
+
+    pub fn list_jobs(&self, query: &JobsQuery) -> AppResult<Vec<Job>> {
+        let conn = self.lock()?;
+        let mut sql = format!("SELECT {JOB_COLUMNS} FROM jobs WHERE 1 = 1");
+        let mut args: Vec<Value> = Vec::new();
+
+        if let Some(status) = query
+            .status
+            .as_ref()
+            .filter(|s| !s.is_empty() && *s != "all")
+        {
+            sql.push_str(" AND status = ?");
+            args.push(Value::Text(status.clone()));
+        }
+        if let Some(min) = query.min_score {
+            sql.push_str(" AND score >= ?");
+            args.push(Value::Real(min as f64));
+        }
+        if let Some(search) = query.search.as_ref().map(|s| s.trim().to_lowercase()) {
+            if !search.is_empty() {
+                sql.push_str(
+                    " AND (lower(title) LIKE ? OR lower(company) LIKE ? OR lower(coalesce(description,'')) LIKE ?)",
+                );
+                let like = format!("%{search}%");
+                args.push(Value::Text(like.clone()));
+                args.push(Value::Text(like.clone()));
+                args.push(Value::Text(like));
+            }
+        }
+
+        if let Some(sources) = query.sources.as_ref().filter(|s| !s.is_empty()) {
+            let placeholders = vec!["?"; sources.len()].join(",");
+            sql.push_str(&format!(" AND source IN ({placeholders})"));
+            for source in sources {
+                args.push(Value::Text(source.clone()));
+            }
+        }
+
+        if let Some(days) = query.days.filter(|d| *d > 0) {
+            // posted_at is RFC 3339 (may carry an offset), so compare via julianday.
+            sql.push_str(
+                " AND julianday(coalesce(posted_at, last_seen_at)) >= julianday('now', ?)",
+            );
+            args.push(Value::Text(format!("-{days} days")));
+        }
+
+        sql.push_str(match query.sort.as_deref() {
+            Some("newest") => " ORDER BY last_seen_at DESC, score DESC",
+            Some("oldest") => " ORDER BY last_seen_at ASC, score ASC",
+            Some("score_asc") => " ORDER BY score ASC, last_seen_at DESC",
+            Some("score") | Some("score_desc") | None => " ORDER BY score DESC, last_seen_at DESC",
+            Some(_) => " ORDER BY score DESC, last_seen_at DESC",
+        });
+
+        let limit = query.limit.unwrap_or(300).clamp(1, 2000);
+        sql.push_str(" LIMIT ?");
+        args.push(Value::Integer(limit as i64));
+
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(params_from_iter(args.iter()), row_to_job)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    pub fn get_job(&self, id: &str) -> AppResult<Option<Job>> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(&format!("SELECT {JOB_COLUMNS} FROM jobs WHERE id = ?1"))?;
+        Ok(stmt.query_row(params![id], row_to_job).optional()?)
+    }
+
+    pub fn set_job_status(&self, id: &str, status: &str) -> AppResult<()> {
+        let conn = self.lock()?;
+        let applied_at = if status == "applied" {
+            Some(Utc::now().to_rfc3339())
+        } else {
+            None
+        };
+        conn.execute(
+            "UPDATE jobs SET status = ?2, applied_at = COALESCE(?3, applied_at) WHERE id = ?1",
+            params![id, status, applied_at],
+        )?;
+        Ok(())
+    }
+
+    pub fn all_jobs(&self) -> AppResult<Vec<Job>> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(&format!("SELECT {JOB_COLUMNS} FROM jobs"))?;
+        let rows = stmt.query_map([], row_to_job)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Bulk update of score/filter results in a single transaction.
+    /// Individual upserts were the bottleneck when toggling a filter.
+    pub fn apply_rescore(&self, rows: &[RescoreRow]) -> AppResult<()> {
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let mut conn = self.lock()?;
+        let tx = conn.transaction()?;
+        {
+            let mut stmt = tx.prepare(
+                "UPDATE jobs SET score = ?2, match_data = ?3, status = ?4, filter_reason = ?5
+                 WHERE id = ?1",
+            )?;
+            for row in rows {
+                stmt.execute(params![
+                    row.id,
+                    row.score,
+                    row.match_data,
+                    row.status,
+                    row.filter_reason
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn count_jobs(&self) -> AppResult<i64> {
+        let conn = self.lock()?;
+        Ok(conn.query_row("SELECT COUNT(*) FROM jobs", [], |r| r.get(0))?)
+    }
+
+    pub fn stats(&self) -> AppResult<Stats> {
+        let conn = self.lock()?;
+        let mut s = Stats::default();
+        conn.query_row(
+            "SELECT COUNT(*),
+                    COALESCE(SUM(status = 'new'), 0),
+                    COALESCE(SUM(status = 'filtered_out'), 0),
+                    COALESCE(SUM(status = 'shortlisted'), 0),
+                    COALESCE(SUM(status = 'applied'), 0),
+                    COALESCE(SUM(status = 'dismissed'), 0),
+                    COALESCE(AVG(score), 0),
+                    COALESCE(MAX(score), 0),
+                    COALESCE(SUM(last_seen_at >= datetime('now', '-1 day')), 0)
+             FROM jobs",
+            [],
+            |r| {
+                s.total = r.get(0)?;
+                s.new = r.get(1)?;
+                s.filtered_out = r.get(2)?;
+                s.shortlisted = r.get(3)?;
+                s.applied = r.get(4)?;
+                s.dismissed = r.get(5)?;
+                s.avg_score = r.get::<_, f64>(6)? as f32;
+                s.best_score = r.get::<_, f64>(7)? as f32;
+                s.last_24h = r.get(8)?;
+                Ok(())
+            },
+        )?;
+        Ok(s)
+    }
+
+    // -------------------------------------------------------------------- logs
+
+    pub fn insert_log(
+        &self,
+        level: &str,
+        scope: &str,
+        message: &str,
+        meta: Option<&serde_json::Value>,
+    ) -> AppResult<LogEntry> {
+        let conn = self.lock()?;
+        let ts = Utc::now().to_rfc3339();
+        let meta_text = meta.map(serde_json::to_string).transpose()?;
+        conn.execute(
+            "INSERT INTO logs (ts, level, scope, message, meta) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![ts, level, scope, message, meta_text],
+        )?;
+        Ok(LogEntry {
+            id: conn.last_insert_rowid(),
+            ts,
+            level: level.to_string(),
+            scope: scope.to_string(),
+            message: message.to_string(),
+            meta: meta.cloned(),
+        })
+    }
+
+    pub fn list_logs(&self, limit: u32) -> AppResult<Vec<LogEntry>> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            "SELECT id, ts, level, scope, message, meta FROM logs ORDER BY id DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![limit.clamp(1, 5000)], |r| {
+            let meta: Option<String> = r.get(5)?;
+            Ok(LogEntry {
+                id: r.get(0)?,
+                ts: r.get(1)?,
+                level: r.get(2)?,
+                scope: r.get(3)?,
+                message: r.get(4)?,
+                meta: meta.and_then(|m| serde_json::from_str(&m).ok()),
+            })
+        })?;
+        let mut out = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        out.reverse();
+        Ok(out)
+    }
+
+    pub fn count_logs(&self) -> AppResult<i64> {
+        let conn = self.lock()?;
+        Ok(conn.query_row("SELECT COUNT(*) FROM logs", [], |r| r.get(0))?)
+    }
+
+    pub fn trim_logs(&self, keep: i64) -> AppResult<()> {
+        let conn = self.lock()?;
+        conn.execute(
+            "DELETE FROM logs WHERE id NOT IN (SELECT id FROM logs ORDER BY id DESC LIMIT ?1)",
+            params![keep],
+        )?;
+        Ok(())
+    }
+
+    pub fn clear_logs(&self) -> AppResult<()> {
+        let conn = self.lock()?;
+        conn.execute("DELETE FROM logs", [])?;
+        Ok(())
+    }
+
+    /// A run that was still "running" when the app died can never finish on its own.
+    pub fn mark_stale_runs(&self) -> AppResult<u32> {
+        let conn = self.lock()?;
+        let changed = conn.execute(
+            "UPDATE worker_runs SET status = 'interrupted', finished_at = ?1 WHERE status = 'running'",
+            params![Utc::now().to_rfc3339()],
+        )?;
+        Ok(changed as u32)
+    }
+
+    // -------------------------------------------------------------------- runs
+    pub fn start_run(&self, trigger: &str) -> AppResult<i64> {
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO worker_runs (trigger, started_at, status) VALUES (?1, ?2, 'running')",
+            params![trigger, Utc::now().to_rfc3339()],
+        )?;
+        Ok(conn.last_insert_rowid())
+    }
+
+    pub fn finish_run(&self, summary: &RunSummary) -> AppResult<()> {
+        let conn = self.lock()?;
+        conn.execute(
+            "UPDATE worker_runs SET finished_at = ?2, status = ?3, summary = ?4 WHERE id = ?1",
+            params![
+                summary.run_id,
+                summary.finished_at,
+                summary.status,
+                serde_json::to_string(summary)?
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_runs(&self, limit: u32) -> AppResult<Vec<RunSummary>> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare("SELECT summary FROM worker_runs ORDER BY id DESC LIMIT ?1")?;
+        let rows = stmt.query_map(params![limit.clamp(1, 200)], |r| {
+            let raw: Option<String> = r.get(0)?;
+            Ok(raw.and_then(|s| serde_json::from_str::<RunSummary>(&s).ok()))
+        })?;
+        Ok(rows
+            .collect::<rusqlite::Result<Vec<_>>>()?
+            .into_iter()
+            .flatten()
+            .collect())
+    }
+}
+
+fn row_to_job(r: &Row<'_>) -> rusqlite::Result<Job> {
+    let match_data: Option<String> = r.get(14)?;
+    Ok(Job {
+        id: r.get(0)?,
+        source: r.get(1)?,
+        external_id: r.get(2)?,
+        company: r.get(3)?,
+        title: r.get(4)?,
+        location: r.get(5)?,
+        remote: r.get(6)?,
+        salary: r.get(7)?,
+        url: r.get(8)?,
+        description: r.get(9)?,
+        posted_at: r.get(10)?,
+        first_seen_at: r.get(11)?,
+        last_seen_at: r.get(12)?,
+        score: r.get::<_, f64>(13)? as f32,
+        match_data: match_data.and_then(|m| serde_json::from_str(&m).ok()),
+        status: r.get(15)?,
+        filter_reason: r.get(16)?,
+        applied_at: r.get(17)?,
+        notes: r.get(18)?,
+    })
+}

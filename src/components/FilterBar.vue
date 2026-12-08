@@ -1,0 +1,327 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+
+import { refreshJobs, saveSettings, state } from '../lib/store';
+
+const statusFilters = [
+  { value: 'all', label: 'ALL' },
+  { value: 'new', label: 'NEW' },
+  { value: 'shortlisted', label: 'SHORTLISTED' },
+  { value: 'applied', label: 'APPLIED' },
+  { value: 'filtered_out', label: 'FILTERED' },
+  { value: 'dismissed', label: 'DISMISSED' },
+];
+
+const sources = ['ashby', 'greenhouse', 'remoteok', 'gupy', 'programathor', 'himalayas'] as const;
+
+const sortOptions = [
+  { value: 'score_desc', label: 'SCORE ↓' },
+  { value: 'score_asc', label: 'SCORE ↑' },
+  { value: 'newest', label: 'NEWEST' },
+  { value: 'oldest', label: 'OLDEST' },
+] as const;
+
+const datePresets = [
+  { label: 'ALL', value: null },
+  { label: '24H', value: 1 },
+  { label: '7D', value: 7 },
+  { label: '30D', value: 30 },
+] as const;
+
+const searchTimer = ref<ReturnType<typeof setTimeout> | null>(null);
+const keywordInput = ref('');
+
+const minScore = computed(() => state.query.min_score ?? 0);
+const activeSources = computed(() => state.query.sources ?? []);
+const allSources = computed(() => activeSources.value.length === 0);
+const remoteOnly = computed(() => state.settings?.filters.remote_only ?? false);
+const sort = computed(() => state.query.sort ?? 'score_desc');
+
+/** Keywords and the free-text search share one query string; chips mirror its tokens. */
+const terms = computed(() => (state.query.search ?? '').split(/\s+/).filter(Boolean));
+const activeTerms = computed(() => new Set(terms.value.map((t) => t.toLowerCase())));
+
+/**
+ * Every keyword ever used stays as a chip, in the order it appeared.
+ * Clicking only toggles the active state — nothing is reordered or removed.
+ */
+const pinnedKeywords = ref<string[]>([]);
+
+watch(
+  terms,
+  (list) => {
+    for (const term of list) {
+      if (!pinnedKeywords.value.some((p) => p.toLowerCase() === term.toLowerCase())) {
+        pinnedKeywords.value.push(term);
+      }
+    }
+  },
+  { immediate: true }
+);
+
+const keywordPool = computed(() => {
+  const pool: string[] = [];
+  const seen = new Set<string>();
+  const push = (value: string) => {
+    const key = value.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    pool.push(value);
+  };
+  for (const skill of (state.profile?.skills ?? []).slice(0, 10)) push(skill);
+  for (const keyword of pinnedKeywords.value) push(keyword);
+  return pool;
+});
+
+function commitSearch(value: string) {
+  state.query.search = value;
+  if (searchTimer.value) clearTimeout(searchTimer.value);
+  searchTimer.value = setTimeout(() => {
+    void refreshJobs();
+  }, 300);
+}
+
+function onSearchInput(event: Event) {
+  commitSearch((event.target as HTMLInputElement).value);
+}
+
+function addKeyword(value: string) {
+  const term = value.trim();
+  if (!term) return;
+  if (!activeTerms.value.has(term.toLowerCase())) {
+    commitSearch([...terms.value, term].join(' '));
+  }
+  keywordInput.value = '';
+}
+
+function removeKeyword(term: string) {
+  commitSearch(
+    terms.value.filter((t) => t.toLowerCase() !== term.toLowerCase()).join(' ')
+  );
+}
+
+function toggleKeyword(term: string) {
+  if (activeTerms.value.has(term.toLowerCase())) removeKeyword(term);
+  else addKeyword(term);
+}
+
+async function setStatus(value: string) {
+  state.query.status = value;
+  await refreshJobs();
+}
+
+async function setMinScore(value: number) {
+  state.query.min_score = minScore.value === value ? 0 : value;
+  await refreshJobs();
+}
+
+async function setDays(value: number | null) {
+  state.query.days = value;
+  await refreshJobs();
+}
+
+async function setSort(value: string) {
+  state.query.sort = value;
+  await refreshJobs();
+}
+
+/**
+ * Sources work as an explicit selection:
+ * - nothing selected = all sources (ALL chip active)
+ * - clicking a source selects only it
+ * - clicking a selected source removes it (empty again = all)
+ */
+function toggleSource(source: string) {
+  const current = activeSources.value;
+  let next: string[];
+  if (current.length === 0) next = [source];
+  else if (current.includes(source)) next = current.filter((s) => s !== source);
+  else next = [...current, source];
+  state.query.sources = next;
+  void refreshJobs();
+}
+
+function clearSources() {
+  state.query.sources = [];
+  void refreshJobs();
+}
+
+async function toggleRemoteOnly() {
+  if (!state.settings) return;
+  const next = JSON.parse(JSON.stringify(state.settings));
+  next.filters.remote_only = !next.filters.remote_only;
+  // Optimistic: flip the switch immediately, persist in the background.
+  state.settings = next;
+  await saveSettings(next);
+}
+</script>
+
+<template>
+  <div class="flex flex-col gap-3 border-b border-white/8 py-3.5" data-testid="filter-bar">
+    <!-- row 1: status + sort + search -->
+    <div class="flex flex-wrap items-center gap-4">
+      <div class="flex flex-wrap items-center gap-4">
+        <button
+          v-for="filter in statusFilters"
+          :key="filter.value"
+          type="button"
+          :data-testid="`filter-${filter.value}`"
+          :class="[
+            'border-0 bg-transparent px-0 py-1 font-mono text-[10.5px] uppercase tracking-[0.1em] transition-colors',
+            state.query.status === filter.value
+              ? 'text-lime shadow-[inset_0_-1px_0_var(--color-lime)]'
+              : 'text-muted hover:text-paper',
+          ]"
+          @click="setStatus(filter.value)"
+        >
+          {{ filter.label }}
+        </button>
+      </div>
+
+      <div class="ml-auto flex items-center gap-2" data-testid="sort-filter">
+        <span class="dk-lbl">SORT</span>
+        <button
+          v-for="option in sortOptions"
+          :key="option.value"
+          type="button"
+          class="dk-chip cursor-pointer"
+          :class="sort === option.value ? 'dk-chip-lime' : ''"
+          :aria-pressed="sort === option.value"
+          :data-testid="`sort-${option.value}`"
+          @click="setSort(option.value)"
+        >
+          {{ option.label }}
+        </button>
+      </div>
+
+      <div class="max-[1100px]:w-full">
+        <input
+          class="dk-input w-[260px] max-[1100px]:w-full"
+          type="search"
+          placeholder="SEARCH ROLE, COMPANY OR TEXT…"
+          data-testid="search-input"
+          :value="state.query.search"
+          @input="onSearchInput"
+        />
+      </div>
+    </div>
+
+    <!-- row 2: score + date + sources + remote -->
+    <div class="flex flex-wrap items-center gap-5">
+      <div class="flex items-center gap-3" data-testid="min-score-control">
+        <span class="dk-lbl">MIN SCORE</span>
+        <span class="font-mono text-[10.5px] tabular text-paper" data-testid="min-score-value">{{
+          minScore.toFixed(1)
+        }}</span>
+        <span class="dk-ticks" role="group" aria-label="Minimum score">
+          <button
+            v-for="tick in 10"
+            :key="tick"
+            type="button"
+            class="dk-tick"
+            :class="{ on: minScore >= tick }"
+            :data-testid="`min-score-tick-${tick}`"
+            :aria-label="`Minimum score ${tick}`"
+            :aria-pressed="minScore >= tick"
+            @click="setMinScore(tick)"
+          ></button>
+        </span>
+      </div>
+
+      <span class="h-4 w-px bg-white/8" aria-hidden="true"></span>
+
+      <div class="flex items-center gap-2" data-testid="date-filter">
+        <span class="dk-lbl">POSTED</span>
+        <button
+          v-for="preset in datePresets"
+          :key="preset.label"
+          type="button"
+          class="dk-chip cursor-pointer"
+          :class="(state.query.days ?? null) === preset.value ? 'dk-chip-lime' : ''"
+          :data-testid="`date-${preset.label.toLowerCase()}`"
+          @click="setDays(preset.value)"
+        >
+          {{ preset.label }}
+        </button>
+      </div>
+
+      <span class="h-4 w-px bg-white/8" aria-hidden="true"></span>
+
+      <div class="flex items-center gap-2" data-testid="source-filter">
+        <span class="dk-lbl">SOURCES</span>
+        <button
+          type="button"
+          class="dk-chip cursor-pointer"
+          :class="allSources ? 'dk-chip-lime' : ''"
+          :aria-pressed="allSources"
+          title="Show every source"
+          data-testid="source-all"
+          @click="clearSources"
+        >
+          ALL
+        </button>
+        <button
+          v-for="source in sources"
+          :key="source"
+          type="button"
+          class="dk-chip cursor-pointer uppercase"
+          :class="activeSources.includes(source) ? 'dk-chip-lime' : ''"
+          :aria-pressed="activeSources.includes(source)"
+          :title="activeSources.includes(source) ? `Remove ${source}` : `Only ${source}`"
+          :data-testid="`source-${source}`"
+          @click="toggleSource(source)"
+        >
+          {{ source }}
+        </button>
+      </div>
+
+      <span class="h-4 w-px bg-white/8" aria-hidden="true"></span>
+
+      <div class="flex items-center gap-3">
+        <span class="dk-lbl">REMOTE ONLY</span>
+        <button
+          type="button"
+          class="dk-toggle"
+          :class="{ on: remoteOnly }"
+          :aria-pressed="remoteOnly"
+          aria-label="Remote only"
+          data-testid="remote-only-toggle"
+          @click="toggleRemoteOnly"
+        ></button>
+      </div>
+    </div>
+
+    <!-- row 3: keywords (stable order, click toggles) -->
+    <div class="flex flex-wrap items-center gap-2" data-testid="keyword-filter">
+      <span class="dk-lbl">KEYWORDS</span>
+
+      <button
+        v-for="keyword in keywordPool"
+        :key="keyword"
+        type="button"
+        class="dk-chip cursor-pointer uppercase"
+        :class="activeTerms.has(keyword.toLowerCase()) ? 'dk-chip-lime' : ''"
+        :aria-pressed="activeTerms.has(keyword.toLowerCase())"
+        :data-testid="`keyword-chip-${keyword.toLowerCase()}`"
+        @click="toggleKeyword(keyword)"
+      >
+        {{ keyword }}
+      </button>
+
+      <span v-if="!keywordPool.length" class="font-mono text-[10px] uppercase tracking-[0.08em] text-dim">
+        IMPORT A RESUME TO GET KEYWORD SUGGESTIONS
+      </span>
+
+      <input
+        v-model="keywordInput"
+        class="dk-input w-[140px]"
+        placeholder="+ KEYWORD"
+        data-testid="keyword-input"
+        @keyup.enter="addKeyword(keywordInput)"
+      />
+      <button type="button" class="dk-chip cursor-pointer" data-testid="keyword-add" @click="addKeyword(keywordInput)">
+        ADD
+      </button>
+    </div>
+  </div>
+</template>

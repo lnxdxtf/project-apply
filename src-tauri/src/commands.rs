@@ -1,0 +1,305 @@
+use std::sync::Arc;
+
+use tauri::{AppHandle, Emitter, State};
+
+use crate::AppState;
+use crate::error::{AppError, AppResult};
+use crate::models::{Job, JobsQuery, LogEntry, NormalizedJob, RunSummary, Stats, WorkerStatus};
+use crate::profile::{self, Profile};
+use crate::score::{apply_filters, score_job};
+use crate::settings::Settings;
+use crate::worker;
+
+// ------------------------------------------------------------------ jobs
+
+#[tauri::command]
+pub async fn get_jobs(
+    state: State<'_, Arc<AppState>>,
+    query: Option<JobsQuery>,
+) -> AppResult<Vec<Job>> {
+    state.db.list_jobs(&query.unwrap_or_default())
+}
+
+#[tauri::command]
+pub async fn get_job(state: State<'_, Arc<AppState>>, id: String) -> AppResult<Option<Job>> {
+    state.db.get_job(&id)
+}
+
+#[tauri::command]
+pub async fn set_job_status(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    status: String,
+) -> AppResult<()> {
+    let allowed = ["new", "filtered_out", "shortlisted", "applied", "dismissed"];
+    if !allowed.contains(&status.as_str()) {
+        return Err(AppError(format!("invalid status: {status}")));
+    }
+    state.db.set_job_status(&id, &status)
+}
+
+#[tauri::command]
+pub async fn get_stats(state: State<'_, Arc<AppState>>) -> AppResult<Stats> {
+    state.db.stats()
+}
+
+// -------------------------------------------------------------- settings
+
+#[tauri::command]
+pub async fn get_settings(state: State<'_, Arc<AppState>>) -> AppResult<Settings> {
+    state.db.get_settings()
+}
+
+#[tauri::command]
+pub async fn update_settings(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    settings: Settings,
+) -> AppResult<Settings> {
+    state.db.save_settings(&settings)?;
+    let profile = state.db.get_profile()?;
+    let changed = rescore_existing(&state.db, profile.as_ref(), &settings)?;
+    worker::log(
+        &app,
+        &state.db,
+        "info",
+        "worker",
+        format!("settings saved — {changed} job(s) rescored with the new filters"),
+        None,
+    );
+    let _ = app.emit("jobs-updated", ());
+    state.db.get_settings()
+}
+
+// --------------------------------------------------------------- profile
+
+#[tauri::command]
+pub async fn get_profile(state: State<'_, Arc<AppState>>) -> AppResult<Option<Profile>> {
+    state.db.get_profile()
+}
+
+#[tauri::command]
+pub async fn get_skill_catalog() -> AppResult<Vec<String>> {
+    Ok(profile::canonical_skills()
+        .into_iter()
+        .map(|s| s.to_string())
+        .collect())
+}
+
+#[tauri::command]
+pub async fn import_cv(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    path: String,
+) -> AppResult<Profile> {
+    let raw = profile::extract_pdf_text(&path)?;
+    let filename = std::path::Path::new(&path)
+        .file_name()
+        .map(|f| f.to_string_lossy().to_string());
+    let parsed = profile::parse_text(&raw, filename);
+    state.db.save_profile(&parsed)?;
+    worker::log(
+        &app,
+        &state.db,
+        "success",
+        "profile",
+        format!(
+            "resume imported: {} skills detected, seniority {}, {} language(s)",
+            parsed.skills.len(),
+            parsed
+                .seniority
+                .clone()
+                .unwrap_or_else(|| "desconhecida".into()),
+            parsed.languages.len()
+        ),
+        None,
+    );
+    let _ = app.emit("profile-updated", &parsed);
+
+    if !parsed.skills.is_empty() {
+        worker::log(
+            &app,
+            &state.db,
+            "info",
+            "profile",
+            format!("skills: {}", parsed.skills.join(", ")),
+            None,
+        );
+    }
+    rescore_after_profile(&app, &state, &parsed)?;
+    Ok(parsed)
+}
+
+#[tauri::command]
+pub async fn set_cv_text(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    text: String,
+    filename: Option<String>,
+) -> AppResult<Profile> {
+    if text.trim().len() < 30 {
+        return Err(AppError("resume text is too short".into()));
+    }
+    let parsed = profile::parse_text(&text, filename);
+    state.db.save_profile(&parsed)?;
+    worker::log(
+        &app,
+        &state.db,
+        "success",
+        "profile",
+        format!(
+            "resume saved from text: {} skills detected",
+            parsed.skills.len()
+        ),
+        None,
+    );
+    let _ = app.emit("profile-updated", &parsed);
+    rescore_after_profile(&app, &state, &parsed)?;
+    Ok(parsed)
+}
+
+#[tauri::command]
+pub async fn update_profile(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    mut profile: Profile,
+) -> AppResult<Profile> {
+    profile.updated_at = Some(chrono::Utc::now().to_rfc3339());
+    state.db.save_profile(&profile)?;
+    worker::log(
+        &app,
+        &state.db,
+        "info",
+        "profile",
+        "profile updated manually",
+        None,
+    );
+    let _ = app.emit("profile-updated", &profile);
+    rescore_after_profile(&app, &state, &profile)?;
+    Ok(profile)
+}
+
+// ----------------------------------------------------------------- worker
+
+#[tauri::command]
+pub async fn run_cycle_now(app: AppHandle, state: State<'_, Arc<AppState>>) -> AppResult<()> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = worker::run_cycle(app, state, "manual".into()).await;
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn get_status(state: State<'_, Arc<AppState>>) -> AppResult<WorkerStatus> {
+    Ok(state.worker.status(&state.db))
+}
+
+#[tauri::command]
+pub async fn get_runs(
+    state: State<'_, Arc<AppState>>,
+    limit: Option<u32>,
+) -> AppResult<Vec<RunSummary>> {
+    state.db.list_runs(limit.unwrap_or(20))
+}
+
+#[tauri::command]
+pub async fn rescore_all(app: AppHandle, state: State<'_, Arc<AppState>>) -> AppResult<u32> {
+    let settings = state.db.get_settings()?;
+    let profile = state.db.get_profile()?;
+    let changed = rescore_existing(&state.db, profile.as_ref(), &settings)?;
+    worker::log(
+        &app,
+        &state.db,
+        "info",
+        "worker",
+        format!("{changed} job(s) rescored with the current profile/filters"),
+        None,
+    );
+    let _ = app.emit("jobs-updated", ());
+    Ok(changed)
+}
+
+/// Recompute score/filter for every stored job. Used after the CV or the filters change
+/// so the list reflects the new configuration without waiting for the next cycle.
+pub(crate) fn rescore_existing(
+    db: &crate::db::Db,
+    profile: Option<&Profile>,
+    settings: &Settings,
+) -> AppResult<u32> {
+    let jobs = db.all_jobs()?;
+    let mut rows: Vec<crate::db::RescoreRow> = Vec::with_capacity(jobs.len());
+    for job in jobs {
+        let normalized = NormalizedJob {
+            source: job.source.clone(),
+            external_id: job.external_id.clone(),
+            company: job.company.clone(),
+            title: job.title.clone(),
+            location: job.location.clone(),
+            remote: job.remote,
+            salary: job.salary.clone(),
+            url: job.url.clone(),
+            description: job.description.clone(),
+            posted_at: job.posted_at.clone(),
+            collected_from: None,
+        };
+        let breakdown = score_job(profile, &normalized);
+        let mut reason = apply_filters(&normalized, &settings.filters);
+        if reason.is_none() && breakdown.total < settings.filters.min_score {
+            reason = Some(format!(
+                "score {:.1} below the configured minimum ({:.1})",
+                breakdown.total, settings.filters.min_score
+            ));
+        }
+        let status = if matches!(job.status.as_str(), "applied" | "dismissed" | "shortlisted") {
+            job.status
+        } else if reason.is_some() {
+            "filtered_out".to_string()
+        } else {
+            "new".to_string()
+        };
+        rows.push(crate::db::RescoreRow {
+            id: job.id,
+            score: breakdown.total,
+            match_data: serde_json::to_string(&breakdown)?,
+            status,
+            filter_reason: reason,
+        });
+    }
+    db.apply_rescore(&rows)?;
+    Ok(rows.len() as u32)
+}
+
+fn rescore_after_profile(
+    app: &AppHandle,
+    state: &State<'_, Arc<AppState>>,
+    profile: &Profile,
+) -> AppResult<()> {
+    let settings = state.db.get_settings()?;
+    let changed = rescore_existing(&state.db, Some(profile), &settings)?;
+    worker::log(
+        app,
+        &state.db,
+        "success",
+        "profile",
+        format!("{changed} job(s) rescored with the new resume"),
+        None,
+    );
+    let _ = app.emit("jobs-updated", ());
+    Ok(())
+}
+
+// ------------------------------------------------------------------- logs
+
+#[tauri::command]
+pub async fn get_logs(
+    state: State<'_, Arc<AppState>>,
+    limit: Option<u32>,
+) -> AppResult<Vec<LogEntry>> {
+    state.db.list_logs(limit.unwrap_or(400))
+}
+
+#[tauri::command]
+pub async fn clear_logs(state: State<'_, Arc<AppState>>) -> AppResult<()> {
+    state.db.clear_logs()
+}

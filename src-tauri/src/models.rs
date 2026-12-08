@@ -1,0 +1,126 @@
+use serde::{Deserialize, Serialize};
+
+/// A job as returned by a source, before scoring/filtering/persistence.
+#[derive(Debug, Clone, Default)]
+pub struct NormalizedJob {
+    pub source: String,
+    pub external_id: String,
+    pub company: String,
+    pub title: String,
+    pub location: Option<String>,
+    pub remote: Option<bool>,
+    pub salary: Option<String>,
+    pub url: String,
+    pub description: Option<String>,
+    pub posted_at: Option<String>,
+    /// Board label that produced this row (e.g. "ashby:linear"), used for reporting.
+    pub collected_from: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ScoreBreakdown {
+    pub total: f32,
+    pub skills: f32,
+    pub title: f32,
+    pub seniority: f32,
+    pub remote: f32,
+    pub recency: f32,
+    pub matched_skills: Vec<String>,
+    pub missing_skills: Vec<String>,
+    pub reasons: Vec<String>,
+    #[serde(default)]
+    pub no_profile: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Job {
+    pub id: String,
+    pub source: String,
+    pub external_id: String,
+    pub company: String,
+    pub title: String,
+    pub location: Option<String>,
+    pub remote: Option<bool>,
+    pub salary: Option<String>,
+    pub url: String,
+    pub description: Option<String>,
+    pub posted_at: Option<String>,
+    pub first_seen_at: String,
+    pub last_seen_at: String,
+    pub score: f32,
+    pub match_data: Option<ScoreBreakdown>,
+    pub status: String,
+    pub filter_reason: Option<String>,
+    pub applied_at: Option<String>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LogEntry {
+    pub id: i64,
+    pub ts: String,
+    pub level: String,
+    pub scope: String,
+    pub message: String,
+    pub meta: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct SourceSummary {
+    pub source: String,
+    pub ok: bool,
+    pub fetched: u32,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct RunSummary {
+    pub run_id: i64,
+    pub trigger: String,
+    pub started_at: String,
+    pub finished_at: Option<String>,
+    pub status: String,
+    pub fetched: u32,
+    pub inserted: u32,
+    pub updated: u32,
+    pub filtered_out: u32,
+    pub errors: u32,
+    pub sources: Vec<SourceSummary>,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default)]
+pub struct JobsQuery {
+    pub status: Option<String>,
+    pub min_score: Option<f32>,
+    pub search: Option<String>,
+    pub sort: Option<String>,
+    pub limit: Option<u32>,
+    /// Empty/None means every source.
+    pub sources: Option<Vec<String>>,
+    /// Only jobs seen/posted within the last N days.
+    pub days: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct Stats {
+    pub total: i64,
+    pub new: i64,
+    pub filtered_out: i64,
+    pub shortlisted: i64,
+    pub applied: i64,
+    pub dismissed: i64,
+    pub avg_score: f32,
+    pub best_score: f32,
+    pub last_24h: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct WorkerStatus {
+    pub running: bool,
+    pub last_run_at: Option<String>,
+    pub last_summary: Option<RunSummary>,
+    pub db_path: String,
+    pub total_jobs: i64,
+    pub total_logs: i64,
+}
