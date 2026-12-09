@@ -95,8 +95,25 @@ Na primeira execução após esta versão, um filtro `locations_allowed` que con
 "BRAZIL" é ampliado para `brazil, brasil, latam, remote, anywhere, worldwide` (flag
 `locations_broadened`), senão as vagas remotas globais seriam descartadas.
 
-## Como o score é calculado
+## Discovery (DuckDuckGo, sem cadastro)
 
+Camada opcional em **Settings → 04 DISCOVERY**:
+
+- Queries booleanas rodadas no endpoint HTML do DuckDuckGo (`site:`, `OR`, aspas, `-termo`).
+- Só domínios da allowlist são abertos (Lever, Workable, SmartRecruiters, Recruitee, Teamtailor,
+  Breezy, Jobvite, BambooHR, Personio, Pinpoint) — é onde as páginas publicam
+  `schema.org/JobPosting` em JSON-LD, então o extrator funciona sem parser por site.
+- Resultados de anúncio (`duckduckgo.com/y.js`), LinkedIn, Indeed, Glassdoor e agregadores
+  similares são descartados: além de violar ToS, não têm dado estruturado.
+- Limites: `max_pages_per_cycle` (default 8), 1,2s entre queries e 300ms entre páginas.
+- **Rate limit**: o DuckDuckGo bloqueia rajadas de consultas automatizadas. Ao receber a página
+  de verificação, o provider entra em **cooldown de 30 min**, registra um `warn` (não conta como
+  erro) e o resto do ciclo segue normalmente. Se o bloqueio persistir, as alternativas são
+  aguardar a janela ou usar a Brave Search API (grátis até 2k consultas/mês, mas exige conta).
+
+Boards grandes (Greenhouse ~3,6 MB) fazem retry automático com backoff e timeout de 60s.
+
+## Como o score é calculado
 | Componente | Peso máx. | Regra |
 | --- | --- | --- |
 | Skills | 4.0 | 0.8 por skill do perfil citada na vaga (cap 3.8) + 0.2 por skill no título (cap 0.4) |

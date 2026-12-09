@@ -1,5 +1,8 @@
 pub mod sources;
 
+pub mod jsonld;
+pub mod search;
+
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -208,6 +211,14 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
         tasks.push(fetch_source(client.clone(), SourceKind::Himalayas, limit));
     }
 
+    if settings.search.enabled {
+        tasks.push(fetch_source(
+            client.clone(),
+            SourceKind::Search(Box::new(settings.search.clone())),
+            limit,
+        ));
+    }
+
     if tasks.is_empty() {
         log(
             app,
@@ -243,7 +254,11 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
                 all_jobs.extend(jobs);
             }
             Err(err) => {
-                summary.errors += 1;
+                // A rate-limited discovery provider is expected, not a failure.
+                let cooling = err.contains("cooling down");
+                if !cooling {
+                    summary.errors += 1;
+                }
                 summary.sources.push(SourceSummary {
                     source: label.clone(),
                     ok: false,
@@ -253,7 +268,7 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
                 log(
                     app,
                     db,
-                    "error",
+                    if cooling { "warn" } else { "error" },
                     &label,
                     format!("source request failed: {err}"),
                     None,
@@ -410,6 +425,20 @@ enum SourceKind {
     Gupy(String),
     Programathor,
     Himalayas,
+    Search(Box<crate::settings::Search>),
+}
+
+/// One retry with a short backoff: large board payloads occasionally fail to
+/// decode when several sources are fetched in parallel.
+macro_rules! fetch_with_retry {
+    ($call:expr) => {{
+        let mut result = $call.await;
+        if result.is_err() {
+            tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+            result = $call.await;
+        }
+        result
+    }};
 }
 
 async fn fetch_source(
@@ -420,48 +449,49 @@ async fn fetch_source(
     match kind {
         SourceKind::Ashby(slug) => {
             let label = format!("ashby:{slug}");
-            let result = sources::fetch_ashby(&client, &slug, limit)
-                .await
+            let result = fetch_with_retry!(sources::fetch_ashby(&client, &slug, limit))
                 .map(|jobs| sources::dedupe(jobs))
                 .map_err(|e| e.to_string());
             (label, result)
         }
         SourceKind::Greenhouse(token) => {
             let label = format!("greenhouse:{token}");
-            let result = sources::fetch_greenhouse(&client, &token, limit)
-                .await
+            let result = fetch_with_retry!(sources::fetch_greenhouse(&client, &token, limit))
                 .map(|jobs| sources::dedupe(jobs))
                 .map_err(|e| e.to_string());
             (label, result)
         }
         SourceKind::RemoteOk => {
-            let result = sources::fetch_remoteok(&client, limit)
-                .await
+            let result = fetch_with_retry!(sources::fetch_remoteok(&client, limit))
                 .map(|jobs| sources::dedupe(jobs))
                 .map_err(|e| e.to_string());
             ("remoteok".to_string(), result)
         }
         SourceKind::Gupy(term) => {
             let label = format!("gupy:{term}");
-            let result = sources::fetch_gupy(&client, &term, limit.min(24))
-                .await
+            let result = fetch_with_retry!(sources::fetch_gupy(&client, &term, limit.min(24)))
                 .map(|jobs| sources::dedupe(jobs))
                 .map_err(|e| e.to_string());
             (label, result)
         }
         SourceKind::Programathor => {
-            let result = sources::fetch_programathor(&client, limit.min(24))
-                .await
+            let result = fetch_with_retry!(sources::fetch_programathor(&client, limit.min(24)))
                 .map(|jobs| sources::dedupe(jobs))
                 .map_err(|e| e.to_string());
             ("programathor".to_string(), result)
         }
         SourceKind::Himalayas => {
-            let result = sources::fetch_himalayas(&client, limit.min(100))
-                .await
+            let result = fetch_with_retry!(sources::fetch_himalayas(&client, limit.min(100)))
                 .map(|jobs| sources::dedupe(jobs))
                 .map_err(|e| e.to_string());
             ("himalayas".to_string(), result)
+        }
+        SourceKind::Search(config) => {
+            let result = search::discover(&client, &config)
+                .await
+                .map(|jobs| sources::dedupe(jobs))
+                .map_err(|e| e.to_string());
+            ("search:ddg".to_string(), result)
         }
     }
 }

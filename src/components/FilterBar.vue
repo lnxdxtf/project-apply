@@ -12,7 +12,7 @@ const statusFilters = [
   { value: 'dismissed', label: 'DISMISSED' },
 ];
 
-const sources = ['ashby', 'greenhouse', 'remoteok', 'gupy', 'programathor', 'himalayas'] as const;
+const sources = ['ashby', 'greenhouse', 'remoteok', 'gupy', 'programathor', 'himalayas', 'web'] as const;
 
 const sortOptions = [
   { value: 'score_desc', label: 'SCORE ↓' },

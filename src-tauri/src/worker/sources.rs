@@ -13,7 +13,7 @@ const MAX_DESCRIPTION_CHARS: usize = 40_000;
 pub fn http_client() -> AppResult<Client> {
     Client::builder()
         .user_agent("ProjectApply/0.1 (+local job discovery)")
-        .timeout(Duration::from_secs(30))
+        .timeout(Duration::from_secs(60))
         .connect_timeout(Duration::from_secs(15))
         .build()
         .map_err(AppError::from)
@@ -256,7 +256,7 @@ pub fn dedupe_all(mut jobs: Vec<NormalizedJob>) -> Vec<NormalizedJob> {
 
 // --------------------------------------------------------------- helpers
 
-async fn fetch_text(client: &Client, url: &str) -> AppResult<String> {
+pub(crate) async fn fetch_text(client: &Client, url: &str) -> AppResult<String> {
     let res = client
         .get(url)
         .header("Accept", "text/html,application/json")
@@ -274,7 +274,7 @@ async fn fetch_text(client: &Client, url: &str) -> AppResult<String> {
 }
 
 /// Minimal percent-encoding for query terms (UTF-8 safe, keeps ASCII letters/digits).
-fn percent_encode(input: &str) -> String {
+pub fn percent_encode(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     for byte in input.as_bytes() {
         match byte {
@@ -286,6 +286,30 @@ fn percent_encode(input: &str) -> String {
         }
     }
     out
+}
+
+/// Reverts percent-encoding (used to unwrap DuckDuckGo redirect links).
+pub fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            let hex = &input[index + 1..index + 3];
+            if let Ok(value) = u8::from_str_radix(hex, 16) {
+                out.push(value);
+                index += 3;
+                continue;
+            }
+        }
+        if bytes[index] == b'+' {
+            out.push(b' ');
+        } else {
+            out.push(bytes[index]);
+        }
+        index += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
 }
 
 /// Extracts the JSON payload of `<script id="__NEXT_DATA__">` (Next.js pages).
@@ -777,5 +801,15 @@ mod tests {
         assert!(himalayas_relevant(&["Worldwide".into()]));
         assert!(!himalayas_relevant(&["United States".into()]));
         assert!(!himalayas_relevant(&["India".into()]));
+    }
+
+    #[tokio::test]
+    #[ignore = "network"]
+    async fn debug_greenhouse_fetch() {
+        let client = http_client().expect("client");
+        match fetch_greenhouse(&client, "gitlab", 10).await {
+            Ok(jobs) => println!("greenhouse ok: {} jobs", jobs.len()),
+            Err(error) => println!("greenhouse ERR: {error}"),
+        }
     }
 }

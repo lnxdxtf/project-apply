@@ -70,6 +70,15 @@ const defaultSettings = (): Settings => ({
     min_score: 5,
     title_blocked: [],
   },
+  search: {
+    enabled: true,
+    queries: [
+      'site:jobs.lever.co ("brazil" OR "latam" OR "remote")',
+      'site:apply.workable.com ("brazil" OR "latam" OR "remote")',
+    ],
+    domains: ['lever.co', 'workable.com', 'smartrecruiters.com'],
+    max_pages_per_cycle: 8,
+  },
 });
 
 export function createDemo(): Demo {

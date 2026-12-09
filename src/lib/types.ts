@@ -110,10 +110,18 @@ export interface FilterSettings {
   title_blocked: string[];
 }
 
+export interface SearchSettings {
+  enabled: boolean;
+  queries: string[];
+  domains: string[];
+  max_pages_per_cycle: number;
+}
+
 export interface Settings {
   sources: SourcesSettings;
   schedule: ScheduleSettings;
   filters: FilterSettings;
+  search: SearchSettings;
 }
 
 export interface Profile {

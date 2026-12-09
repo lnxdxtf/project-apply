@@ -6,6 +6,44 @@ pub struct Settings {
     pub sources: Sources,
     pub schedule: Schedule,
     pub filters: Filters,
+    pub search: Search,
+}
+
+/// Boolean discovery through DuckDuckGo, restricted to ATS domains whose job
+/// pages publish `schema.org/JobPosting` structured data.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Search {
+    pub enabled: bool,
+    pub queries: Vec<String>,
+    pub domains: Vec<String>,
+    pub max_pages_per_cycle: u32,
+}
+
+impl Default for Search {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            queries: vec![
+                r#"site:jobs.lever.co ("brazil" OR "latam" OR "remote")"#.into(),
+                r#"site:apply.workable.com ("brazil" OR "latam" OR "remote")"#.into(),
+                r#"site:jobs.smartrecruiters.com ("brazil" OR "remote")"#.into(),
+            ],
+            domains: vec![
+                "lever.co".into(),
+                "workable.com".into(),
+                "smartrecruiters.com".into(),
+                "recruitee.com".into(),
+                "teamtailor.com".into(),
+                "breezy.hr".into(),
+                "jobvite.com".into(),
+                "bamboohr.com".into(),
+                "personio.com".into(),
+                "pinpointhq.com".into(),
+            ],
+            max_pages_per_cycle: 8,
+        }
+    }
 }
 
 impl Default for Settings {
@@ -14,6 +52,7 @@ impl Default for Settings {
             sources: Sources::default(),
             schedule: Schedule::default(),
             filters: Filters::default(),
+            search: Search::default(),
         }
     }
 }

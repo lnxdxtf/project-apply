@@ -22,6 +22,12 @@ const draft = reactive<Settings>({
     min_score: 0,
     title_blocked: [],
   },
+  search: {
+    enabled: true,
+    queries: [],
+    domains: [],
+    max_pages_per_cycle: 8,
+  },
 });
 
 const addInput = ref<Record<string, string>>({});
@@ -47,6 +53,11 @@ function reset() {
     keywords_blocked: [...source.filters.keywords_blocked],
     locations_allowed: [...source.filters.locations_allowed],
     title_blocked: [...source.filters.title_blocked],
+  };
+  draft.search = {
+    ...source.search,
+    queries: [...source.search.queries],
+    domains: [...source.search.domains],
   };
   addInput.value = {};
 }
@@ -434,9 +445,101 @@ async function save() {
       </div>
     </div>
 
-    <!-- 04 MAINTENANCE -->
+    <!-- 04 DISCOVERY -->
+    <div class="mt-8 flex items-baseline gap-3 border-b border-white/8 pb-2.5" data-testid="section-search">
+      <b class="font-mono text-[10px] tracking-[0.14em] text-lime">04</b>
+      <h2 class="m-0 text-[16px] font-semibold uppercase tracking-[0.04em]">DISCOVERY</h2>
+    </div>
+
+    <div class="grid grid-cols-2 gap-3 max-[1100px]:grid-cols-1">
+      <div class="flex items-center justify-between gap-4 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">DuckDuckGo search</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">FREE · NO SIGNUP · RATE LIMITED</small>
+        </div>
+        <button
+          type="button"
+          class="dk-toggle"
+          :class="{ on: draft.search.enabled }"
+          :aria-pressed="draft.search.enabled"
+          aria-label="DuckDuckGo search"
+          data-testid="search-toggle"
+          @click="draft.search.enabled = !draft.search.enabled"
+        ></button>
+      </div>
+
+      <div class="flex items-center justify-between gap-4 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Max pages per cycle</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">HOW MANY RESULT PAGES ARE OPENED</small>
+        </div>
+        <input
+          v-model.number="draft.search.max_pages_per_cycle"
+          type="number"
+          min="1"
+          max="40"
+          class="w-[92px] border border-white/18 bg-transparent px-2.5 py-[7px] text-right font-mono text-[11px] outline-none focus:border-blue"
+          data-testid="search-max-pages"
+        />
+      </div>
+
+      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Queries</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">BOOLEAN · USE site:, OR, QUOTES AND -term</small>
+        </div>
+        <div class="flex flex-col gap-1.5">
+          <div v-for="query in draft.search.queries" :key="query" class="flex items-start gap-2">
+            <code class="min-w-0 flex-1 break-all font-mono text-[10.5px] text-muted">{{ query }}</code>
+            <button
+              type="button"
+              class="dk-chip shrink-0 cursor-pointer"
+              :data-testid="`search-query-remove-${draft.search.queries.indexOf(query)}`"
+              @click="removeItem(draft.search.queries, query)"
+            >
+              ×
+            </button>
+          </div>
+          <input
+            v-model="addInput.query"
+            class="dk-input"
+            placeholder="+ QUERY"
+            data-testid="search-query-add"
+            @keyup.enter="addItem('query', draft.search.queries)"
+          />
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Allowed domains</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">ONLY THESE ATS DOMAINS ARE OPENED</small>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button
+            v-for="domain in draft.search.domains"
+            :key="domain"
+            type="button"
+            class="dk-chip"
+            :data-testid="`search-domain-${domain}`"
+            @click="removeItem(draft.search.domains, domain)"
+          >
+            {{ domain }} ×
+          </button>
+          <input
+            v-model="addInput.domain"
+            class="dk-input w-[130px]"
+            placeholder="+ DOMAIN"
+            data-testid="search-domain-add"
+            @keyup.enter="addItem('domain', draft.search.domains)"
+          />
+        </div>
+      </div>
+    </div>
+
+    <!-- 05 MAINTENANCE -->
     <div class="mt-8 flex items-baseline gap-3 border-b border-white/8 pb-2.5" data-testid="section-danger">
-      <b class="font-mono text-[10px] tracking-[0.14em] text-err">04</b>
+      <b class="font-mono text-[10px] tracking-[0.14em] text-err">05</b>
       <h2 class="m-0 text-[16px] font-semibold uppercase tracking-[0.04em]">MAINTENANCE</h2>
     </div>
 
