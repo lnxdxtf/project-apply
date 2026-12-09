@@ -3103,6 +3103,7 @@ dependencies = [
 name = "project-apply"
 version = "0.1.0"
 dependencies = [
+ "aho-corasick",
  "chrono",
  "futures",
  "pdf-extract",

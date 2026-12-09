@@ -7,6 +7,12 @@ export interface ScoreBreakdown {
   recency: number;
   matched_skills: string[];
   missing_skills: string[];
+  /** Skills the posting mentions (catalog + profile terms), when scored by the current backend. */
+  role_skills?: string[];
+  /** Subset of `role_skills` that is not on the resume. */
+  gap_skills?: string[];
+  /** Share of `role_skills` covered by the resume (0..1). */
+  coverage?: number;
   reasons: string[];
   no_profile: boolean;
 }

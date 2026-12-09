@@ -27,6 +27,15 @@ pub struct ScoreBreakdown {
     pub recency: f32,
     pub matched_skills: Vec<String>,
     pub missing_skills: Vec<String>,
+    /// Skills the posting mentions (catalog + profile terms), sorted.
+    #[serde(default)]
+    pub role_skills: Vec<String>,
+    /// Subset of `role_skills` that is not on the resume.
+    #[serde(default)]
+    pub gap_skills: Vec<String>,
+    /// Share of `role_skills` covered by the resume (0..1).
+    #[serde(default)]
+    pub coverage: f32,
     pub reasons: Vec<String>,
     #[serde(default)]
     pub no_profile: bool,

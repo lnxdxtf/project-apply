@@ -1,3 +1,6 @@
+use std::sync::OnceLock;
+
+use aho_corasick::AhoCorasick;
 use chrono::Utc;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -212,6 +215,71 @@ pub fn canonical_skills() -> Vec<&'static str> {
     SKILLS.iter().map(|(name, _)| *name).collect()
 }
 
+/// One Aho-Corasick automaton for the whole catalog: scanning a posting is a
+/// single pass instead of ~150 `contains_phrase` calls.
+struct RoleScanner {
+    acc: AhoCorasick,
+    names: Vec<&'static str>,
+    /// Terms made only of word characters need boundary checks; punctuation
+    /// terms ("C++", "C#") match as plain substrings, like `text::contains_phrase`.
+    whole_word: Vec<bool>,
+}
+
+fn role_scanner() -> &'static RoleScanner {
+    static SCANNER: OnceLock<RoleScanner> = OnceLock::new();
+    SCANNER.get_or_init(|| {
+        let names: Vec<&'static str> = SKILLS.iter().map(|(name, _)| *name).collect();
+        let patterns: Vec<String> = names.iter().map(|name| name.to_lowercase()).collect();
+        let whole_word = patterns
+            .iter()
+            .map(|pattern| {
+                pattern
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || c == ' ' || c == '-' || c == '_')
+            })
+            .collect();
+        let acc = AhoCorasick::new(&patterns).expect("skill scanner");
+        RoleScanner {
+            acc,
+            names,
+            whole_word,
+        }
+    })
+}
+
+fn is_boundary(char: Option<char>) -> bool {
+    char.map(|c| !(c.is_alphanumeric() || c == '_'))
+        .unwrap_or(true)
+}
+
+/// Catalog skills mentioned by a posting, in catalog order. Case-insensitive
+/// and boundary aware, so "algorithms"/"governance" never read as "Go".
+pub fn role_skills(text: &str) -> Vec<String> {
+    let scanner = role_scanner();
+    let lower = text.to_lowercase();
+    let mut hits = vec![false; scanner.names.len()];
+
+    for m in scanner.acc.find_overlapping_iter(&lower) {
+        let index = m.pattern().as_usize();
+        if scanner.whole_word[index] {
+            let before = lower[..m.start()].chars().next_back();
+            let after = lower[m.end()..].chars().next();
+            if !is_boundary(before) || !is_boundary(after) {
+                continue;
+            }
+        }
+        hits[index] = true;
+    }
+
+    scanner
+        .names
+        .iter()
+        .zip(hits)
+        .filter(|(_, hit)| *hit)
+        .map(|(name, _)| (*name).to_string())
+        .collect()
+}
+
 fn detect_seniority(text: &str) -> Option<String> {
     let lower = text.to_lowercase();
     let count = |needles: &[&str]| -> usize {
@@ -369,4 +437,54 @@ pub fn extract_pdf_text(path: &str) -> Result<String, crate::error::AppError> {
         ));
     }
     Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn has(hits: &[String], skill: &str) -> bool {
+        hits.iter().any(|hit| hit == skill)
+    }
+
+    #[test]
+    fn role_skills_need_word_boundaries() {
+        let hits = role_skills("algorithms, governance and trustworthy systems");
+        assert!(!has(&hits, "Go"), "{hits:?}");
+        assert!(!has(&hits, "Rust"), "{hits:?}");
+    }
+
+    #[test]
+    fn role_skills_do_not_split_longer_names() {
+        let hits = role_skills("We write JavaScript every day");
+        assert!(has(&hits, "JavaScript"), "{hits:?}");
+        assert!(!has(&hits, "Java"), "{hits:?}");
+
+        let sql = role_skills("MySQL and PostgreSQL");
+        assert!(!has(&sql, "SQL"), "{sql:?}");
+        assert!(has(&sql, "MySQL") && has(&sql, "PostgreSQL"), "{sql:?}");
+    }
+
+    #[test]
+    fn role_skills_match_punctuation_terms() {
+        let hits = role_skills("C++ services with C# on .NET");
+        assert!(has(&hits, "C++"), "{hits:?}");
+        assert!(has(&hits, "C#"), "{hits:?}");
+    }
+
+    #[test]
+    fn role_skills_use_canonical_names_only() {
+        let hits = role_skills("golang microservices on k8s");
+        assert!(!has(&hits, "Go"), "{hits:?}");
+        assert!(!has(&hits, "Kubernetes"), "{hits:?}");
+    }
+
+    #[test]
+    fn role_skills_find_known_stack() {
+        let hits = role_skills("Senior role: TypeScript, React, PostgreSQL and Docker");
+        for skill in ["TypeScript", "React", "PostgreSQL", "Docker"] {
+            assert!(has(&hits, skill), "missing {skill} in {hits:?}");
+        }
+        assert!(!has(&hits, "Rust"), "{hits:?}");
+    }
 }

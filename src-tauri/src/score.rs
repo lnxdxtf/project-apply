@@ -1,9 +1,11 @@
+use std::collections::HashSet;
+
 use chrono::{DateTime, Utc};
 
 use crate::models::{NormalizedJob, ScoreBreakdown};
 use crate::profile::Profile;
 use crate::settings::Filters;
-use crate::text::{contains_phrase, truncate};
+use crate::text::{contains_phrase, contains_phrase_in, truncate};
 
 pub fn is_remote(job: &NormalizedJob) -> bool {
     if job.remote == Some(true) {
@@ -648,24 +650,65 @@ pub fn score_job(profile: Option<&Profile>, job: &NormalizedJob) -> ScoreBreakdo
     );
 
     let skills = usable_skills(profile);
+    let lower_haystack = haystack.to_lowercase();
     let mut matched: Vec<String> = Vec::new();
     let mut missing: Vec<String> = Vec::new();
     for skill in &skills {
-        if contains_phrase(&haystack, skill) {
+        if contains_phrase_in(&lower_haystack, skill) {
             matched.push(skill.clone());
         } else {
             missing.push(skill.clone());
         }
     }
 
+    let lower_title = job.title.to_lowercase();
     let title_hits = skills
         .iter()
-        .filter(|skill| contains_phrase(&job.title, skill))
+        .filter(|skill| contains_phrase_in(&lower_title, skill))
         .count();
 
     let base = (matched.len() as f32 * 0.8).min(3.8);
     let title_bonus = (title_hits as f32 * 0.2).min(0.4);
     out.skills = (base + title_bonus).min(4.0);
+
+    // Skills the posting asks for: catalog terms found in title/description
+    // plus any profile skill that showed up (keeps custom skills visible).
+    let role_text = format!("{} {}", job.title, description);
+    let mut role_skills = crate::profile::role_skills(&role_text);
+    for skill in &matched {
+        if !role_skills
+            .iter()
+            .any(|known| known.eq_ignore_ascii_case(skill))
+        {
+            role_skills.push(skill.clone());
+        }
+    }
+    role_skills.sort();
+    role_skills.dedup();
+    role_skills.truncate(40);
+
+    let owned: HashSet<String> = profile
+        .skills
+        .iter()
+        .map(|skill| skill.trim().to_lowercase())
+        .filter(|skill| !skill.is_empty())
+        .collect();
+    let mut role_matched: Vec<String> = Vec::new();
+    let mut gap_skills: Vec<String> = Vec::new();
+    for skill in &role_skills {
+        if owned.contains(&skill.to_lowercase()) {
+            role_matched.push(skill.clone());
+        } else {
+            gap_skills.push(skill.clone());
+        }
+    }
+    out.coverage = if role_skills.is_empty() {
+        0.0
+    } else {
+        role_matched.len() as f32 / role_skills.len() as f32
+    };
+    out.gap_skills = gap_skills;
+    out.role_skills = role_skills;
 
     let (role, family) = role_score(profile, job);
     out.title = role;
@@ -682,11 +725,11 @@ pub fn score_job(profile: Option<&Profile>, job: &NormalizedJob) -> ScoreBreakdo
         _ => 0.7,
     };
 
-    if !matched.is_empty() {
+    if !role_matched.is_empty() {
         out.reasons.push(format!(
             "{} skills in common: {}",
-            matched.len(),
-            matched
+            role_matched.len(),
+            role_matched
                 .iter()
                 .take(8)
                 .cloned()
@@ -766,6 +809,24 @@ mod tests {
     fn strong_match_scores_high() {
         let s = score_job(Some(&profile()), &job());
         assert!(s.total >= 8.5, "total={} {:?}", s.total, s);
+    }
+
+    #[test]
+    fn role_skills_report_gaps_and_coverage() {
+        let full = score_job(Some(&profile()), &job());
+        assert!(full.gap_skills.is_empty(), "{:?}", full.gap_skills);
+        assert_eq!(full.coverage, 1.0);
+        assert!(full.role_skills.contains(&"Rust".to_string()));
+
+        let mut partial = profile();
+        partial.skills = vec!["Vue".into(), "TypeScript".into()];
+        let s = score_job(Some(&partial), &job());
+        assert!(
+            s.gap_skills.contains(&"Rust".to_string()),
+            "{:?}",
+            s.gap_skills
+        );
+        assert!((0.4..0.6).contains(&s.coverage), "coverage={}", s.coverage);
     }
 
     #[test]

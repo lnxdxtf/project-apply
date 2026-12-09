@@ -178,11 +178,17 @@ fn is_word_char(c: char) -> bool {
 /// Case-insensitive phrase search that avoids matching inside longer words
 /// (e.g. "rust" does not match "trust", "go" does not match "governance").
 pub fn contains_phrase(haystack: &str, needle: &str) -> bool {
+    contains_phrase_in(&haystack.to_lowercase(), needle)
+}
+
+/// `contains_phrase` for callers that already lowercased the haystack once and
+/// search for many needles (scoring does ~30 lookups per posting).
+pub fn contains_phrase_in(lower_haystack: &str, needle: &str) -> bool {
     let needle = needle.trim().to_lowercase();
     if needle.is_empty() {
         return false;
     }
-    let haystack = haystack.to_lowercase();
+    let haystack = lower_haystack;
     if needle
         .chars()
         .all(|c| c.is_alphanumeric() || c == ' ' || c == '-' || c == '_')

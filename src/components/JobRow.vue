@@ -1,7 +1,6 @@
 ﻿<script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 
-import { clip, roleSkills } from '../lib/skills';
 import { openJob, scoreBand, setView, state, timeAgo, updateJobStatus } from '../lib/store';
 import type { Job } from '../lib/types';
 import MatchBreakdown from './MatchBreakdown.vue';
@@ -50,25 +49,59 @@ const stackTags = computed(() => {
 
 const SKILL_LIMITS = { matched: 12, gaps: 10, other: 8 } as const;
 
-/** The detail sidebar is only computed after the row is opened. */
-const opened = ref(false);
-
-function onToggle(event: Event) {
-  opened.value = (event.target as HTMLDetailsElement).open;
+function clip<T>(items: readonly T[], limit: number) {
+  return { shown: items.slice(0, limit), hidden: Math.max(0, items.length - limit) };
 }
 
-const roleSplit = computed(() => {
-  const profile = state.profile;
-  if (!opened.value || !profile) return { matched: [] as string[], gaps: [] as string[] };
-  return roleSkills(props.job, state.catalog, profile.skills);
-});
+const gapSkills = computed(() => props.job.match_data?.gap_skills ?? []);
+const roleTotal = computed(() => props.job.match_data?.role_skills?.length ?? 0);
 
-const matchedSkills = computed(() => props.job.match_data?.matched_skills ?? []);
-const gapSkills = computed(() => roleSplit.value.gaps);
+/**
+ * Skills the posting asks for that are on the resume. Derived from the same
+ * pair used by the coverage so counts and percentage never disagree (the raw
+ * `matched_skills` list drops short CV fragments like "Git").
+ */
+const matchedSkills = computed(() => {
+  const data = props.job.match_data;
+  if (!data) return [];
+  if (Array.isArray(data.role_skills) && Array.isArray(data.gap_skills)) {
+    const gaps = new Set(data.gap_skills.map((skill) => skill.toLowerCase()));
+    return data.role_skills.filter((skill) => !gaps.has(skill.toLowerCase()));
+  }
+  return data.matched_skills;
+});
 const otherSkills = computed(() => props.job.match_data?.missing_skills ?? []);
 const matchedView = computed(() => clip(matchedSkills.value, SKILL_LIMITS.matched));
 const gapView = computed(() => clip(gapSkills.value, SKILL_LIMITS.gaps));
 const otherView = computed(() => clip(otherSkills.value, SKILL_LIMITS.other));
+
+/** Share of the posting's skills that is on the resume; null when unknown. */
+const coverage = computed<number | null>(() => {
+  const total = roleTotal.value;
+  if (!total) return null;
+  const stored = props.job.match_data?.coverage;
+  const value =
+    typeof stored === 'number' ? stored : (total - gapSkills.value.length) / total;
+  return Math.min(1, Math.max(0, value));
+});
+
+const coveragePct = computed(() =>
+  coverage.value === null ? null : Math.round(coverage.value * 100)
+);
+
+const coverageClass = computed(() => {
+  if (coverage.value === null) return 'text-dim';
+  if (coverage.value >= 0.7) return 'text-lime';
+  if (coverage.value >= 0.4) return 'text-blue';
+  return 'text-muted';
+});
+
+const coverageColor = computed(() => {
+  if (coverage.value === null) return 'var(--color-muted)';
+  if (coverage.value >= 0.7) return 'var(--color-lime)';
+  if (coverage.value >= 0.4) return 'var(--color-blue)';
+  return 'var(--color-muted)';
+});
 
 const statusDetail = computed(() => {
   switch (props.job.status) {
@@ -108,7 +141,6 @@ function restore() {
     class="group border-b border-white/8 open:shadow-[inset_2px_0_0_var(--color-lime)]"
     name="jobs"
     :data-testid="`job-row-${job.id}`"
-    @toggle="onToggle"
   >
     <summary class="dk-sum max-[900px]:grid-cols-[48px_minmax(0,1fr)_14px] max-[900px]:gap-3">
       <span :class="['dk-score', scoreClass]" data-testid="job-score">{{
@@ -123,17 +155,36 @@ function restore() {
           meta
         }}</small>
 
-        <span
-          v-if="stackTags.length"
-          class="mt-1.5 flex flex-wrap gap-1"
-          data-testid="job-stacks"
-        >
+        <span class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <span v-if="stackTags.length" class="flex flex-wrap gap-1" data-testid="job-stacks">
+            <span
+              v-for="tag in stackTags"
+              :key="tag"
+              class="border border-white/8 px-1.5 py-[1px] font-mono text-[9px] uppercase tracking-[0.08em] text-muted"
+              >{{ tag }}</span
+            >
+          </span>
+
           <span
-            v-for="tag in stackTags"
-            :key="tag"
-            class="border border-white/8 px-1.5 py-[1px] font-mono text-[9px] uppercase tracking-[0.08em] text-muted"
-            >{{ tag }}</span
+            v-if="coveragePct !== null"
+            class="flex items-center gap-2 font-mono text-[9px] uppercase tracking-[0.06em] text-dim"
+            data-testid="job-coverage"
+            :title="`${matchedSkills.length} of ${roleTotal} skills mentioned in the posting are on your CV`"
           >
+            <span class="hidden h-[3px] w-[40px] bg-white/10 min-[1100px]:block" aria-hidden="true">
+              <i
+                class="block h-full"
+                :style="{ width: `${coveragePct}%`, background: coverageColor }"
+              ></i>
+            </span>
+            <b :class="['font-mono text-[10.5px] font-normal tabular', coverageClass]"
+              >{{ coveragePct }}%</b
+            >
+            <span aria-hidden="true">·</span>
+            <span>{{ matchedSkills.length }} MATCHED</span>
+            <span aria-hidden="true">·</span>
+            <span>{{ gapSkills.length }} GAPS</span>
+          </span>
         </span>
       </span>
 
@@ -190,6 +241,23 @@ function restore() {
           <div class="mt-2">
             <MatchBreakdown :match="job.match_data" />
           </div>
+
+          <template v-if="coveragePct !== null">
+            <div class="mt-[18px] flex items-baseline justify-between gap-3">
+              <div class="dk-lbl">SKILL COVERAGE</div>
+              <b
+                :class="['font-mono text-[15px] font-bold tabular', coverageClass]"
+                data-testid="coverage-value"
+                >{{ coveragePct }}%</b
+              >
+            </div>
+            <span class="dk-bar mt-1.5" aria-hidden="true">
+              <i :style="{ width: `${coveragePct}%`, background: coverageColor }"></i>
+            </span>
+            <p class="mt-1 font-mono text-[9px] uppercase tracking-[0.06em] text-dim">
+              {{ matchedSkills.length }} OF {{ roleTotal }} ROLE SKILLS ON YOUR CV
+            </p>
+          </template>
 
           <template v-if="matchedSkills.length">
             <div class="dk-lbl mt-[18px]">MATCHED · {{ matchedSkills.length }}</div>

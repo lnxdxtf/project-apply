@@ -313,6 +313,26 @@ try {
     'other skills render',
     (await cdp.count(`${gitlabRow} [data-testid="skills-other"]`)) === 1
   );
+
+  const rowCoverage =
+    ((await cdp.text(`${gitlabRow} [data-testid="job-coverage"]`)) ?? '').replace(/\s+/g, ' ').trim();
+  check(
+    'row shows coverage badge',
+    /\d+%/.test(rowCoverage) && rowCoverage.includes('MATCHED') && rowCoverage.includes('GAPS'),
+    rowCoverage
+  );
+  const sidebarCoverage = (await cdp.text(`${gitlabRow} [data-testid="coverage-value"]`))?.trim() ?? '';
+  check(
+    'sidebar coverage matches the row',
+    sidebarCoverage === (rowCoverage.match(/\d+%/) ?? [''])[0],
+    `row=${rowCoverage} sidebar=${sidebarCoverage}`
+  );
+  await cdp.click(byTestId('filter-all'));
+  await Bun.sleep(300);
+  check(
+    'coverage hides without known skills',
+    (await cdp.count('[data-testid="job-row-demo-remoteok-pm"] [data-testid="job-coverage"]')) === 0
+  );
   await cdp.screenshot(`${SHOTS}\\02b-skills-sidebar.png`);
 
   // ------------------------------------------------------------- settings

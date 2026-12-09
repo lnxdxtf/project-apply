@@ -66,9 +66,10 @@ cargo check
    localizações aceitas, cargos bloqueados e score mínimo.
 6. **Busca e filtros da lista:** status, score mínimo, fontes (Ashby/Greenhouse/RemoteOK),
    data de publicação (24h/7d/30d), keywords (add/remove) e ordenação por score ou mais recente.
-7. **UI:** lista de vagas com score, stacks detectadas, status detalhado (not applied/applied/…),
-   detalhamento do match com três blocos de skills (matched · gaps · outras skills do currículo),
-   ações (abrir/favoritar/aplicado/dispensar), currículo, logs ao vivo e configurações em grid.
+7. **UI:** lista de vagas com score, stacks detectadas, cobertura de skills na própria linha,
+   status detalhado (not applied/applied/…), detalhamento do match com três blocos de skills
+   (matched · gaps · outras skills do currículo), ações (abrir/favoritar/aplicado/dispensar),
+   currículo, logs ao vivo e configurações em grid.
 8. **Janela própria:** `decorations: false` + titlebar do design (drag region, minimizar,
    maximizar, fechar) — sem a barra nativa do Windows.
 
@@ -147,6 +148,18 @@ Cargos de vendas, marketing, suporte, produto e jurídico recebem 0 nesse compon
 Sem currículo importado o score é neutro (5.0) e isso fica explícito na UI e nos logs.
 
 Vagas que falham em um filtro viram `filtered_out` com o motivo salvo — nada é descartado.
+
+## Cobertura de skills
+
+Cada vaga guarda no `match_data` as skills reconhecidas no anúncio (`role_skills`), os gaps
+(`gap_skills`) e a `coverage` = matched / role_skills. A linha da lista mostra
+`▰▰▰▰▱▱ 72% · 6 MATCHED · 6 GAPS` e a sidebar repete o número com a legenda
+"N OF M ROLE SKILLS ON YOUR CV".
+
+O scan é feito em Rust com **Aho-Corasick** (uma passada sobre o texto, não 150 buscas) e
+fronteira de palavra: "Go" não casa com "algorithms", "Java" não casa com "JavaScript".
+"Requeridas" aqui significa **mencionadas** no anúncio — o catálogo não distingue must-have de
+nice-to-have, e menções só por alias ("golang") não entram, mesma limitação do score.
 
 ## Estrutura
 
