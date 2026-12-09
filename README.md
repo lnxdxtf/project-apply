@@ -167,7 +167,10 @@ localizações aceitas, keywords/títulos bloqueados ou score abaixo do mínimo.
 mostra essas vagas e o tooltip dela traz o breakdown por regra (location / remote / keywords /
 title / score).
 
-O card **IN VIEW** mostra o total que casa com os filtros atuais (ex.: `200 OF 937`). A barra da
+O card **IN VIEW** mostra o total que casa com os filtros atuais (ex.: `200 OF 937`). Na linha, o
+status aparece curto (`NOT APPLIED`, `APPLIED`, `SHORTLISTED`, `DISMISSED`) e vagas
+`filtered_out` ganham um badge vermelho com a regra (`✕ LOCATION`, `✕ SCORE`, `✕ REMOTE`,
+`✕ KEYWORD`, `✕ TITLE`); o tooltip traz o motivo completo. A barra da
 lista (`MIN SCORE · VIEW`, `REMOTE ONLY · VIEW`, status, data, fontes, keywords e busca) é só
 visualização: ela filtra a consulta e **não** reclassifica nada. Para mudar o que é descartado,
 use as regras em Settings e salve — o app rescoreia e atualiza os cards.

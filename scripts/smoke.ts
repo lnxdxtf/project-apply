@@ -227,9 +227,7 @@ try {
     (await cdp.eval<string>(`document.querySelector('[data-testid="remote-only-toggle"]').getAttribute('aria-pressed')`)) === 'false'
   );
   const filteredRows = () =>
-    cdp.eval<number>(
-      `[...document.querySelectorAll('[data-testid="job-status-detail"]')].filter((el) => el.textContent.includes('FILTERED')).length`
-    );
+    cdp.eval<number>(`document.querySelectorAll('[data-testid="job-filter-badge"]').length`);
   const filteredBefore = await filteredRows();
   await cdp.click(byTestId('remote-only-toggle'));
   await Bun.sleep(600);
@@ -317,6 +315,21 @@ try {
       (await cdp.count(byTestId('keyword-chip-vue'))) === 1 &&
       (await cdp.count(byTestId('keyword-chip-tauri'))) === 0
   );
+
+  const badgeText = async (id: string) =>
+    ((await cdp.text(`[data-testid="job-row-${id}"] [data-testid="job-filter-badge"]`)) ?? '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  check(
+    'filter badge shows the rule variant',
+    (await badgeText('demo-ashby-staff-backend')).includes('REMOTE') &&
+      (await badgeText('demo-remoteok-pm')).includes('SCORE'),
+    `${await badgeText('demo-ashby-staff-backend')} / ${await badgeText('demo-remoteok-pm')}`
+  );
+  const newStatus = (
+    (await cdp.text('[data-testid="job-row-demo-linear-fullstack"] [data-testid="job-status-detail"]')) ?? ''
+  ).trim();
+  check('status shows only the label', newStatus === 'NOT APPLIED', newStatus);
 
   await cdp.eval(
     `document.querySelector('[data-testid="job-row-demo-gitlab-backend"] summary')?.click()`

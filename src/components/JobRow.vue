@@ -118,6 +118,35 @@ const statusDetail = computed(() => {
   }
 });
 
+/** Visible status: just the word; details live in the tooltip. */
+const statusLabel = computed(() => {
+  switch (props.job.status) {
+    case 'applied':
+      return 'APPLIED';
+    case 'shortlisted':
+      return 'SHORTLISTED';
+    case 'dismissed':
+      return 'DISMISSED';
+    case 'filtered_out':
+      return 'FILTERED';
+    default:
+      return 'NOT APPLIED';
+  }
+});
+
+/** Short label for the red filtered badge, one per rule that rejected the job. */
+const filterBadge = computed(() => {
+  const reason = (props.job.filter_reason ?? '').toLowerCase();
+  if (reason.startsWith('location not in')) return 'LOCATION';
+  if (reason.startsWith('score ')) return 'SCORE';
+  if (reason.startsWith('remote only')) return 'REMOTE';
+  if (reason.startsWith('blocked title')) return 'TITLE';
+  if (reason.startsWith('blocked keyword') || reason.startsWith('missing a required keyword')) {
+    return 'KEYWORD';
+  }
+  return 'FILTERED';
+});
+
 const statusDetailClass = computed(() => {
   switch (props.job.status) {
     case 'applied':
@@ -194,13 +223,23 @@ function restore() {
         >{{ job.source }}</span
       >
 
-      <!-- Status + applied state on the right, next to source and age. -->
+      <!-- Status on the right; filtered roles get a compact red badge. -->
+      <span v-if="job.status === 'filtered_out'" class="flex max-[900px]:hidden">
+        <span
+          class="dk-chip dk-chip-err px-1.5 py-[1px] text-[8.5px] tracking-[0.08em]"
+          :title="statusDetail"
+          data-testid="job-filter-badge"
+        >
+          ✕ {{ filterBadge }}
+        </span>
+      </span>
       <span
+        v-else
         class="truncate font-mono text-[9.5px] uppercase leading-[1.35] tracking-[0.06em] max-[900px]:hidden"
         :class="statusDetailClass"
         :title="statusDetail"
         data-testid="job-status-detail"
-        >{{ statusDetail }}</span
+        >{{ statusLabel }}</span
       >
       <span class="text-right font-mono text-[10.5px] text-dim max-[900px]:hidden">{{
         timeAgo(job.posted_at ?? job.last_seen_at)
