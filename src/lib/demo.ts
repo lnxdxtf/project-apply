@@ -298,16 +298,28 @@ export function createDemo(): Demo {
 export function demoStats(demo: Demo): Stats {
   const jobs = demo.jobs;
   const scores = jobs.map((j) => j.score);
+  const filtered = jobs.filter((j) => j.status === 'filtered_out');
+  const reasonStarts = (prefix: string) =>
+    filtered.filter((j) => (j.filter_reason ?? '').startsWith(prefix)).length;
   return {
     total: jobs.length,
     new: jobs.filter((j) => j.status === 'new').length,
-    filtered_out: jobs.filter((j) => j.status === 'filtered_out').length,
+    filtered_out: filtered.length,
     shortlisted: jobs.filter((j) => j.status === 'shortlisted').length,
     applied: jobs.filter((j) => j.status === 'applied').length,
     dismissed: jobs.filter((j) => j.status === 'dismissed').length,
     avg_score: scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : 0,
     best_score: scores.length ? Math.max(...scores) : 0,
     last_24h: jobs.filter((j) => Date.now() - new Date(j.last_seen_at).getTime() < 86_400_000).length,
+    filtered_location: reasonStarts('location not in'),
+    filtered_remote: reasonStarts('remote only'),
+    filtered_keywords: filtered.filter((j) => {
+      const reason = j.filter_reason ?? '';
+      return reason.startsWith('blocked keyword') || reason.startsWith('missing a required keyword');
+    }).length,
+    filtered_title: reasonStarts('blocked title'),
+    filtered_score: reasonStarts('score '),
+    filtered_other: 0,
   };
 }
 
@@ -317,11 +329,13 @@ export function demoListJobs(demo: Demo, query: JobsQuery): Job[] {
   const status = query.status ?? 'all';
   const sources = query.sources ?? [];
   const days = query.days ?? 0;
+  const remoteOnly = query.remote_only === true;
   const cutoff = days > 0 ? Date.now() - days * 86_400_000 : null;
 
   const filtered = demo.jobs.filter((j) => {
     if (status !== 'all' && j.status !== status) return false;
     if (j.score < minScore) return false;
+    if (remoteOnly && j.remote !== true) return false;
     if (sources.length && !sources.includes(j.source)) return false;
     if (cutoff !== null) {
       const date = new Date(j.posted_at ?? j.last_seen_at).getTime();

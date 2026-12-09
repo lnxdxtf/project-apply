@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 
-import { refreshJobs, saveSettings, state } from '../lib/store';
+import { refreshJobs, state } from '../lib/store';
 
 const statusFilters = [
   { value: 'all', label: 'ALL' },
@@ -34,7 +34,7 @@ const keywordInput = ref('');
 const minScore = computed(() => state.query.min_score ?? 0);
 const activeSources = computed(() => state.query.sources ?? []);
 const allSources = computed(() => activeSources.value.length === 0);
-const remoteOnly = computed(() => state.settings?.filters.remote_only ?? false);
+const remoteOnly = computed(() => state.query.remote_only ?? false);
 const sort = computed(() => state.query.sort ?? 'score_desc');
 
 /** Keywords and the free-text search share one query string; chips mirror its tokens. */
@@ -42,22 +42,20 @@ const terms = computed(() => (state.query.search ?? '').split(/\s+/).filter(Bool
 const activeTerms = computed(() => new Set(terms.value.map((t) => t.toLowerCase())));
 
 /**
- * Every keyword ever used stays as a chip, in the order it appeared.
- * Clicking only toggles the active state — nothing is reordered or removed.
+ * Profile skills are sampled (first 3) and every keyword added through the
+ * input stays as a chip, in the order it appeared. Clicking only toggles the
+ * active state — nothing is reordered or removed. Free-text searches do not
+ * create chips.
  */
 const pinnedKeywords = ref<string[]>([]);
 
-watch(
-  terms,
-  (list) => {
-    for (const term of list) {
-      if (!pinnedKeywords.value.some((p) => p.toLowerCase() === term.toLowerCase())) {
-        pinnedKeywords.value.push(term);
-      }
-    }
-  },
-  { immediate: true }
-);
+function pinKeyword(value: string) {
+  const term = value.trim();
+  if (!term) return;
+  if (!pinnedKeywords.value.some((p) => p.toLowerCase() === term.toLowerCase())) {
+    pinnedKeywords.value.push(term);
+  }
+}
 
 const keywordPool = computed(() => {
   const pool: string[] = [];
@@ -68,7 +66,7 @@ const keywordPool = computed(() => {
     seen.add(key);
     pool.push(value);
   };
-  for (const skill of (state.profile?.skills ?? []).slice(0, 10)) push(skill);
+  for (const skill of (state.profile?.skills ?? []).slice(0, 3)) push(skill);
   for (const keyword of pinnedKeywords.value) push(keyword);
   return pool;
 });
@@ -88,6 +86,7 @@ function onSearchInput(event: Event) {
 function addKeyword(value: string) {
   const term = value.trim();
   if (!term) return;
+  pinKeyword(term);
   if (!activeTerms.value.has(term.toLowerCase())) {
     commitSearch([...terms.value, term].join(' '));
   }
@@ -147,12 +146,9 @@ function clearSources() {
 }
 
 async function toggleRemoteOnly() {
-  if (!state.settings) return;
-  const next = JSON.parse(JSON.stringify(state.settings));
-  next.filters.remote_only = !next.filters.remote_only;
-  // Optimistic: flip the switch immediately, persist in the background.
-  state.settings = next;
-  await saveSettings(next);
+  // View filter only: the saved rule lives in Settings and keeps classifying jobs.
+  state.query.remote_only = !remoteOnly.value;
+  await refreshJobs();
 }
 </script>
 
@@ -209,7 +205,9 @@ async function toggleRemoteOnly() {
     <!-- row 2: score + date + sources + remote -->
     <div class="flex flex-wrap items-center gap-5">
       <div class="flex items-center gap-3" data-testid="min-score-control">
-        <span class="dk-lbl">MIN SCORE</span>
+        <span class="dk-lbl" title="View filter: hides rows in this list, it does not change job statuses"
+          >MIN SCORE · VIEW</span
+        >
         <span class="font-mono text-[10.5px] tabular text-paper" data-testid="min-score-value">{{
           minScore.toFixed(1)
         }}</span>
@@ -278,7 +276,11 @@ async function toggleRemoteOnly() {
       <span class="h-4 w-px bg-white/8" aria-hidden="true"></span>
 
       <div class="flex items-center gap-3">
-        <span class="dk-lbl">REMOTE ONLY</span>
+        <span
+          class="dk-lbl"
+          title="View filter: hides rows in this list. The saved rule is in Settings → Filters."
+          >REMOTE ONLY · VIEW</span
+        >
         <button
           type="button"
           class="dk-toggle"

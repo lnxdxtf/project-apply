@@ -65,7 +65,9 @@ cargo check
 5. **Filtros configuráveis:** somente remoto, termos obrigatórios, termos bloqueados,
    localizações aceitas, cargos bloqueados e score mínimo.
 6. **Busca e filtros da lista:** status, score mínimo, fontes (Ashby/Greenhouse/RemoteOK),
-   data de publicação (24h/7d/30d), keywords (add/remove) e ordenação por score ou mais recente.
+   data de publicação (24h/7d/30d), remote-only, keywords e ordenação por score ou mais recente.
+   Tudo isso é **visualização**: não altera o status salvo das vagas.
+   Os chips de keyword são as **3 primeiras skills do currículo**; `+ KEYWORD` adiciona mais.
 7. **UI:** lista de vagas com score, stacks detectadas, cobertura de skills na própria linha,
    status detalhado (not applied/applied/…), detalhamento do match com três blocos de skills
    (matched · gaps · outras skills do currículo), ações (abrir/favoritar/aplicado/dispensar),
@@ -157,6 +159,17 @@ corpo → stack −30%. **Vagas sem nível** contam como mid por default.
 Sem currículo importado o score é neutro (5.0) e isso fica explícito na UI e nos logs.
 
 Vagas que falham em um filtro viram `filtered_out` com o motivo salvo — nada é descartado.
+
+## Status e filtros
+
+`filtered_out` significa **rejeitada pelas regras salvas** em Settings → 03 FILTERS: remote only,
+localizações aceitas, keywords/títulos bloqueados ou score abaixo do mínimo. O card
+**FILTERED OUT** mostra o total e, abaixo, a regra dominante (ex.: `LOCATION · 317`); o tooltip
+traz o breakdown completo (location / remote / keywords / title / score).
+
+A barra da lista (`MIN SCORE · VIEW`, `REMOTE ONLY · VIEW`, status, data, fontes, keywords e
+busca) é só visualização: ela filtra a consulta e **não** reclassifica nada. Para mudar o que é
+descartado, use as regras em Settings e salve — o app rescoreia e atualiza os cards.
 
 ## Cobertura de skills
 

@@ -335,6 +335,10 @@ impl Db {
             }
         }
 
+        if query.remote_only == Some(true) {
+            sql.push_str(" AND remote = 1");
+        }
+
         if let Some(days) = query.days.filter(|d| *d > 0) {
             // posted_at is RFC 3339 (may carry an offset), so compare via julianday.
             sql.push_str(
@@ -447,6 +451,32 @@ impl Db {
                 Ok(())
             },
         )?;
+
+        let mut stmt = conn.prepare(
+            "SELECT COALESCE(filter_reason, ''), COUNT(*)
+             FROM jobs WHERE status = 'filtered_out'
+             GROUP BY filter_reason",
+        )?;
+        let reasons = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
+        for row in reasons {
+            let (reason, count) = row?;
+            if reason.starts_with("location not in") {
+                s.filtered_location += count;
+            } else if reason.starts_with("remote only") {
+                s.filtered_remote += count;
+            } else if reason.starts_with("blocked title") {
+                s.filtered_title += count;
+            } else if reason.starts_with("blocked keyword")
+                || reason.starts_with("missing a required keyword")
+            {
+                s.filtered_keywords += count;
+            } else if reason.starts_with("score ") {
+                s.filtered_score += count;
+            } else {
+                s.filtered_other += count;
+            }
+        }
+
         Ok(s)
     }
 

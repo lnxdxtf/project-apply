@@ -213,10 +213,10 @@ try {
   const bestScore = (await cdp.text('[data-testid^="job-row-"] [data-testid="job-score"]'))?.trim();
   check('sort by highest score works', bestScore === '8.4', `first score=${bestScore}`);
 
-  // remote-only defaults to ON, so turning it off should un-filter the onsite role
+  // remote-only in the filter bar is a view filter (the saved rule lives in Settings)
   check(
-    'remote-only defaults to on',
-    (await cdp.eval<string>(`document.querySelector('[data-testid="remote-only-toggle"]').getAttribute('aria-pressed')`)) === 'true'
+    'remote-only view starts off',
+    (await cdp.eval<string>(`document.querySelector('[data-testid="remote-only-toggle"]').getAttribute('aria-pressed')`)) === 'false'
   );
   const filteredRows = () =>
     cdp.eval<number>(
@@ -224,16 +224,16 @@ try {
     );
   const filteredBefore = await filteredRows();
   await cdp.click(byTestId('remote-only-toggle'));
-  await Bun.sleep(900);
+  await Bun.sleep(600);
   const filteredAfterRemote = await filteredRows();
   check(
-    'remote-only switch changes the onsite role',
+    'remote-only view hides onsite rows',
     filteredAfterRemote < filteredBefore,
     `${filteredBefore} -> ${filteredAfterRemote}`
   );
   await cdp.click(byTestId('remote-only-toggle'));
-  await Bun.sleep(900);
-  check('remote-only can be turned back on', (await filteredRows()) === filteredBefore);
+  await Bun.sleep(600);
+  check('remote-only view can be turned off', (await filteredRows()) === filteredBefore);
 
   // keywords: clicking toggles colour but the chip keeps its position
   await cdp.fill(byTestId('keyword-input'), 'linear');
@@ -300,6 +300,16 @@ try {
   await cdp.waitForSelector(byTestId('view-jobs'));
   await cdp.click(byTestId('filter-all'));
   await Bun.sleep(400);
+
+  // keyword chips are the first three CV skills; the earlier "linear" pin stays
+  check(
+    'keyword filter samples 3 profile skills',
+    (await cdp.count(byTestId('keyword-chip-rust'))) === 1 &&
+      (await cdp.count(byTestId('keyword-chip-typescript'))) === 1 &&
+      (await cdp.count(byTestId('keyword-chip-vue'))) === 1 &&
+      (await cdp.count(byTestId('keyword-chip-tauri'))) === 0
+  );
+
   await cdp.eval(
     `document.querySelector('[data-testid="job-row-demo-gitlab-backend"] summary')?.click()`
   );
@@ -340,6 +350,12 @@ try {
   check(
     'coverage hides without known skills',
     (await cdp.count('[data-testid="job-row-demo-remoteok-pm"] [data-testid="job-coverage"]')) === 0
+  );
+  const filteredCard = ((await cdp.text(byTestId('stat-filtered-out'))) ?? '').toUpperCase();
+  check(
+    'filtered card explains the dominant rule',
+    /REMOTE|SCORE|LOCATION/.test(filteredCard),
+    filteredCard.replace(/\s+/g, ' ').trim()
   );
   await cdp.screenshot(`${SHOTS}\\02b-skills-sidebar.png`);
 

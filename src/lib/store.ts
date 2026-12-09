@@ -53,6 +53,7 @@ export const state = reactive({
     limit: 300,
     sources: [],
     days: null,
+    remote_only: false,
   } as JobsQuery,
   logLevel: 'all',
   logAutoscroll: true,

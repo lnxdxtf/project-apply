@@ -118,6 +118,8 @@ pub struct JobsQuery {
     pub sources: Option<Vec<String>>,
     /// Only jobs seen/posted within the last N days.
     pub days: Option<i64>,
+    /// View filter: only remote jobs (does not change stored statuses).
+    pub remote_only: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -131,6 +133,13 @@ pub struct Stats {
     pub avg_score: f32,
     pub best_score: f32,
     pub last_24h: i64,
+    /// Breakdown of `filtered_out` by the rule that rejected the job.
+    pub filtered_location: i64,
+    pub filtered_remote: i64,
+    pub filtered_keywords: i64,
+    pub filtered_title: i64,
+    pub filtered_score: i64,
+    pub filtered_other: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]

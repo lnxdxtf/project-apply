@@ -88,6 +88,12 @@ export interface Stats {
   avg_score: number;
   best_score: number;
   last_24h: number;
+  filtered_location: number;
+  filtered_remote: number;
+  filtered_keywords: number;
+  filtered_title: number;
+  filtered_score: number;
+  filtered_other: number;
 }
 
 export interface WorkerStatus {
@@ -172,4 +178,6 @@ export interface JobsQuery {
   limit?: number;
   sources?: string[];
   days?: number | null;
+  /** View filter: only remote jobs; stored statuses are untouched. */
+  remote_only?: boolean;
 }
