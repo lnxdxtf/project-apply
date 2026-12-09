@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 
-const props = defineProps<{ seed: string }>();
+const props = defineProps<{ seed: string; tone?: string }>();
 
 /** Deterministic bar widths from the job id — each role gets its own barcode. */
 const bars = computed(() => {
@@ -21,7 +21,7 @@ const bars = computed(() => {
 
 <template>
   <span
-    class="flex h-[10px] items-stretch gap-[1px] text-white/25"
+    :class="['flex h-[10px] items-stretch gap-[1px]', tone ?? 'text-white/25']"
     aria-hidden="true"
     data-testid="job-barcode"
   >

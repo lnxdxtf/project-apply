@@ -199,7 +199,7 @@ const statusDetailClass = computed(() => {
     case 'shortlisted':
       return 'text-blue';
     case 'filtered_out':
-      return 'text-white/75';
+      return 'text-white/90';
     default:
       return 'text-dim';
   }
@@ -230,7 +230,7 @@ function restore() {
         }}</b>
         <small
           class="mt-[5px] block truncate font-mono text-[10.5px] tracking-[0.03em]"
-          :class="isFiltered ? 'text-white/60' : 'text-dim'"
+          :class="isFiltered ? 'text-white/80' : 'text-dim'"
           >{{ meta }}</small
         >
 
@@ -239,24 +239,34 @@ function restore() {
             <span
               v-for="tag in stackTags"
               :key="tag"
-              class="border border-white/8 px-1.5 py-[1px] font-mono text-[9px] uppercase tracking-[0.08em] text-muted"
+              class="border px-1.5 py-[1px] font-mono text-[9px] uppercase tracking-[0.08em]"
+              :class="isFiltered ? 'border-white/25 text-white/80' : 'border-white/8 text-muted'"
               >{{ tag }}</span
             >
           </span>
 
           <span
             v-if="coveragePct !== null"
-            class="flex items-center gap-2 font-mono text-[9px] uppercase tracking-[0.06em] text-dim"
+            class="flex items-center gap-2 font-mono text-[9px] uppercase tracking-[0.06em]"
+            :class="isFiltered ? 'text-white/80' : 'text-dim'"
             data-testid="job-coverage"
             :title="`${matchedSkills.length} of ${roleTotal} skills mentioned in the posting are on your CV`"
           >
-            <span class="hidden h-[3px] w-[40px] bg-white/10 min-[1100px]:block" aria-hidden="true">
+            <span
+              class="hidden h-[3px] w-[40px] min-[1100px]:block"
+              :class="isFiltered ? 'bg-white/25' : 'bg-white/10'"
+              aria-hidden="true"
+            >
               <i
                 class="block h-full"
                 :style="{ width: `${coveragePct}%`, background: coverageColor }"
               ></i>
             </span>
-            <b :class="['font-mono text-[10.5px] font-normal tabular', coverageClass]"
+            <b
+              :class="[
+                'font-mono text-[10.5px] font-normal tabular',
+                isFiltered ? 'text-white' : coverageClass,
+              ]"
               >{{ coveragePct }}%</b
             >
             <span aria-hidden="true">·</span>
@@ -268,7 +278,8 @@ function restore() {
       </span>
 
       <span
-        class="font-mono text-[10px] uppercase tracking-[0.1em] text-blue max-[900px]:hidden"
+        class="font-mono text-[10px] uppercase tracking-[0.1em] max-[900px]:hidden"
+        :class="isFiltered ? 'text-white/85' : 'text-blue'"
         data-testid="job-source"
         >{{ job.source }}</span
       >
@@ -281,10 +292,12 @@ function restore() {
         data-testid="job-status-detail"
         >{{ statusLabel }}</span
       >
-      <span class="text-right font-mono text-[10.5px] text-dim max-[900px]:hidden">{{
-        timeAgo(job.posted_at ?? job.last_seen_at)
-      }}</span>
-      <span class="dk-chev" aria-hidden="true"></span>
+      <span
+        class="text-right font-mono text-[10.5px] max-[900px]:hidden"
+        :class="isFiltered ? 'text-white/75' : 'text-dim'"
+        >{{ timeAgo(job.posted_at ?? job.last_seen_at) }}</span
+      >
+      <span class="dk-chev" :class="isFiltered ? 'border-white/70' : ''" aria-hidden="true"></span>
 
       <span
         class="absolute bottom-1.5 right-3 flex items-center gap-2 max-[900px]:hidden"
@@ -305,7 +318,7 @@ function restore() {
           data-testid="job-filter-overflow"
           >+{{ hiddenBadges }}</span
         >
-        <BarcodeMark :seed="job.id" />
+        <BarcodeMark :seed="job.id" :tone="isFiltered ? 'text-white/45' : undefined" />
       </span>
     </summary>
 
