@@ -322,9 +322,19 @@ try {
       .trim();
   check(
     'filter badge shows the rule variant',
-    (await badgeText('demo-ashby-staff-backend')).includes('REMOTE') &&
-      (await badgeText('demo-remoteok-pm')).includes('SCORE'),
+    (await badgeText('demo-ashby-staff-backend')).includes('OUT-REMOTE') &&
+      (await badgeText('demo-remoteok-pm')).includes('OUT-SCORE'),
     `${await badgeText('demo-ashby-staff-backend')} / ${await badgeText('demo-remoteok-pm')}`
+  );
+  check(
+    'barcode is the last corner element',
+    await cdp.eval<boolean>(`(() => {
+      const corner = document.querySelector('[data-testid="job-row-demo-ashby-staff-backend"] [data-testid="job-corner"]');
+      const children = [...(corner?.children ?? [])];
+      const badge = children.findIndex((el) => el.getAttribute('data-testid') === 'job-filter-badge');
+      const barcode = children.findIndex((el) => el.getAttribute('data-testid') === 'job-barcode');
+      return badge >= 0 && barcode > badge;
+    })()`)
   );
   const filteredStatus = (
     (await cdp.text('[data-testid="job-row-demo-ashby-staff-backend"] [data-testid="job-status-detail"]')) ?? ''

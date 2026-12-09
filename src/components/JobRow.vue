@@ -135,17 +135,17 @@ const statusLabel = computed(() => {
 
 const isFiltered = computed(() => props.job.status === 'filtered_out');
 
-/** Short label for the red filtered badge, one per rule that rejected the job. */
+/** Short label for the neutral badge, one per rule that rejected the job. */
 const filterBadge = computed(() => {
   const reason = (props.job.filter_reason ?? '').toLowerCase();
-  if (reason.startsWith('location not in')) return 'LOCATION';
-  if (reason.startsWith('score ')) return 'SCORE';
-  if (reason.startsWith('remote only')) return 'REMOTE';
-  if (reason.startsWith('blocked title')) return 'TITLE';
+  if (reason.startsWith('location not in')) return 'OUT-LOCATION';
+  if (reason.startsWith('score ')) return 'OUT-SCORE';
+  if (reason.startsWith('remote only')) return 'OUT-REMOTE';
+  if (reason.startsWith('blocked title')) return 'OUT-TITLE';
   if (reason.startsWith('blocked keyword') || reason.startsWith('missing a required keyword')) {
-    return 'KEYWORD';
+    return 'OUT-KEYWORD';
   }
-  return 'FILTERED';
+  return 'OUT-OTHER';
 });
 
 const statusDetailClass = computed(() => {
@@ -246,14 +246,14 @@ function restore() {
         class="absolute bottom-1.5 right-3 flex items-center gap-2 max-[900px]:hidden"
         data-testid="job-corner"
       >
-        <BarcodeMark :seed="job.id" />
         <span
           v-if="isFiltered"
-          class="dk-chip border-white/18 bg-[#070708] px-1.5 py-[1px] text-[8.5px] tracking-[0.08em] text-muted"
+          class="dk-chip border-white/25 px-1.5 py-[1px] text-[8.5px] tracking-[0.08em] text-paper/80"
           :title="statusDetail"
           data-testid="job-filter-badge"
           >{{ filterBadge }}</span
         >
+        <BarcodeMark :seed="job.id" />
       </span>
     </summary>
 
