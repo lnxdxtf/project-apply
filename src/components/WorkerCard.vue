@@ -1,7 +1,7 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { computed } from 'vue';
 
-import { fmtNumber, state, timeAgo } from '../lib/store';
+import { fmtNumber, latestLogRunId, state, timeAgo } from '../lib/store';
 
 const status = computed(() => state.status);
 const running = computed(() => status.value?.running ?? false);
@@ -40,7 +40,7 @@ const lastRun = computed(() => (status.value?.last_run_at ? timeAgo(status.value
         </span>
         <div>
           <b class="text-[15px]">{{ running ? 'ACTIVE' : 'IDLE' }}</b>
-          <div class="dk-lbl">STATE · RUN #{{ summary?.run_id ?? '—' }}</div>
+          <div class="dk-lbl">STATE · RUN #{{ latestLogRunId() ?? summary?.run_id ?? '—' }}</div>
         </div>
       </div>
 

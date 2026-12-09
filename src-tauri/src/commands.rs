@@ -191,6 +191,30 @@ pub async fn run_cycle_now(app: AppHandle, state: State<'_, Arc<AppState>>) -> A
 }
 
 #[tauri::command]
+pub async fn run_discovery_now(app: AppHandle, state: State<'_, Arc<AppState>>) -> AppResult<()> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = worker::run_discovery(app, state).await;
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn clear_jobs(app: AppHandle, state: State<'_, Arc<AppState>>) -> AppResult<i64> {
+    let removed = state.db.clear_jobs()?;
+    worker::log(
+        &app,
+        &state.db,
+        "warn",
+        "system",
+        format!("{removed} job(s) deleted from the database"),
+        None,
+    );
+    let _ = app.emit("jobs-updated", ());
+    Ok(removed)
+}
+
+#[tauri::command]
 pub async fn get_status(state: State<'_, Arc<AppState>>) -> AppResult<WorkerStatus> {
     Ok(state.worker.status(&state.db))
 }

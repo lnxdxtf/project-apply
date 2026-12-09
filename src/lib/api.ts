@@ -37,9 +37,11 @@ export const api = {
   updateProfile: (profile: Profile) =>
     call<Profile>('update_profile', { profile }),
   runCycleNow: () => call<void>('run_cycle_now'),
+  runDiscoveryNow: () => call<void>('run_discovery_now'),
   getStatus: () => call<WorkerStatus>('get_status'),
   getRuns: (limit = 20) => call<RunSummary[]>('get_runs', { limit }),
   rescoreAll: () => call<number>('rescore_all'),
   getLogs: (limit = 400) => call<LogEntry[]>('get_logs', { limit }),
+  clearJobs: () => call<number>('clear_jobs'),
   clearLogs: () => call<void>('clear_logs'),
 };

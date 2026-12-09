@@ -15,6 +15,8 @@ pub struct Settings {
 #[serde(default)]
 pub struct Search {
     pub enabled: bool,
+    /// Include discovery in scheduled worker cycles.
+    pub run_with_worker: bool,
     pub queries: Vec<String>,
     pub domains: Vec<String>,
     pub max_pages_per_cycle: u32,
@@ -24,6 +26,7 @@ impl Default for Search {
     fn default() -> Self {
         Self {
             enabled: true,
+            run_with_worker: false,
             queries: vec![
                 r#"site:jobs.lever.co ("brazil" OR "latam" OR "remote")"#.into(),
                 r#"site:apply.workable.com ("brazil" OR "latam" OR "remote")"#.into(),

@@ -38,10 +38,14 @@ export interface Job {
 export interface LogEntry {
   id: number;
   ts: string;
-  level: 'info' | 'success' | 'warn' | 'error' | 'job' | string;
+  /** running | ok | warn | error (legacy rows may hold info/success/job). */
+  level: 'running' | 'ok' | 'warn' | 'error' | string;
   scope: string;
   message: string;
   meta: Record<string, unknown> | null;
+  run_id: number | null;
+  error: string | null;
+  updated_at: string | null;
 }
 
 export interface SourceSummary {
@@ -112,6 +116,7 @@ export interface FilterSettings {
 
 export interface SearchSettings {
   enabled: boolean;
+  run_with_worker: boolean;
   queries: string[];
   domains: string[];
   max_pages_per_cycle: number;

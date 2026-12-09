@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Backend de demonstração para quando o frontend roda no navegador (`bun run dev`),
  * sem Tauri. Mantém o app inteiramente navegável — útil para design e para o smoke test.
  */
@@ -72,6 +72,7 @@ const defaultSettings = (): Settings => ({
   },
   search: {
     enabled: true,
+    run_with_worker: false,
     queries: [
       'site:jobs.lever.co ("brazil" OR "latam" OR "remote")',
       'site:apply.workable.com ("brazil" OR "latam" OR "remote")',
@@ -188,37 +189,60 @@ export function createDemo(): Demo {
       {
         id: 1,
         ts: iso(13),
-        level: 'info',
+        level: 'ok',
         scope: 'worker',
-        message: 'cycle #1 started (trigger: startup)',
+        message: 'run #1 finished · 41 fetched · 3 new · 1 filtered · 0 error(s)',
         meta: null,
+        run_id: 1,
+        error: null,
+        updated_at: iso(12),
       },
       {
         id: 2,
-        ts: iso(12.6),
-        level: 'success',
+        ts: iso(12.8),
+        level: 'ok',
         scope: 'ashby:linear',
-        message: '41 jobs read — 2 new, 0 known',
+        message: '22 job(s) read · 2 new · 0 known',
         meta: null,
+        run_id: 1,
+        error: null,
+        updated_at: iso(12.8),
       },
       {
         id: 3,
-        ts: iso(12.4),
-        level: 'job',
-        scope: 'ashby:linear',
-        message: '★ new match 8.4/10 — Linear · Senior Fullstack Engineer',
+        ts: iso(12.7),
+        level: 'ok',
+        scope: 'gupy:desenvolvedor',
+        message: '16 job(s) read · 1 new · 4 filtered',
         meta: null,
+        run_id: 1,
+        error: null,
+        updated_at: iso(12.7),
       },
       {
         id: 4,
-        ts: iso(12),
-        level: 'success',
-        scope: 'worker',
-        message: 'cycle #1 done: 41 fetched, 3 new, 1 filtered, 0 errors',
+        ts: iso(12.6),
+        level: 'warn',
+        scope: 'search:ddg',
+        message: 'source request failed',
         meta: null,
+        run_id: 1,
+        error: 'DuckDuckGo asked for verification (rate limited) — cooling down',
+        updated_at: iso(12.6),
+      },
+      {
+        id: 5,
+        ts: iso(12.5),
+        level: 'error',
+        scope: 'programathor',
+        message: 'source request failed',
+        meta: null,
+        run_id: 1,
+        error: 'HTTP 503 em https://programathor.com.br/jobs?page=2',
+        updated_at: iso(12.5),
       },
     ],
-    nextLogId: 5,
+    nextLogId: 6,
     settings: defaultSettings(),
     profile: null,
     status: {
@@ -365,7 +389,14 @@ export function demoRunCycle(demo: Demo): RunSummary {
   return summary;
 }
 
-export function pushDemoLog(demo: Demo, level: string, scope: string, message: string): LogEntry {
+export function pushDemoLog(
+  demo: Demo,
+  level: string,
+  scope: string,
+  message: string,
+  runId: number | null = null,
+  error: string | null = null
+): LogEntry {
   const entry: LogEntry = {
     id: demo.nextLogId++,
     ts: new Date().toISOString(),
@@ -373,6 +404,9 @@ export function pushDemoLog(demo: Demo, level: string, scope: string, message: s
     scope,
     message,
     meta: null,
+    run_id: runId,
+    error,
+    updated_at: new Date().toISOString(),
   };
   demo.logs.push(entry);
   if (demo.logs.length > 900) demo.logs.splice(0, demo.logs.length - 900);

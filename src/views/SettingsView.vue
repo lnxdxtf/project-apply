@@ -1,8 +1,22 @@
 ﻿<script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
 
-import { rescoreAll, saveSettings, splitList, state } from '../lib/store';
+import { clearJobs, clearLogs, rescoreAll, runDiscovery, saveSettings, splitList, state } from '../lib/store';
 import type { Settings } from '../lib/types';
+
+const deleteConfirm = ref('');
+const deletingJobs = ref(false);
+
+async function handleClearJobs() {
+  if (deleteConfirm.value.trim().toUpperCase() !== 'DELETE') return;
+  deletingJobs.value = true;
+  try {
+    await clearJobs();
+    deleteConfirm.value = '';
+  } finally {
+    deletingJobs.value = false;
+  }
+}
 
 const draft = reactive<Settings>({
   sources: {
@@ -24,6 +38,7 @@ const draft = reactive<Settings>({
   },
   search: {
     enabled: true,
+    run_with_worker: false,
     queries: [],
     domains: [],
     max_pages_per_cycle: 8,
@@ -483,6 +498,32 @@ async function save() {
         />
       </div>
 
+      <div class="flex items-center justify-between gap-4 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Run with worker</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">INCLUDE DISCOVERY IN SCHEDULED CYCLES</small>
+        </div>
+        <button
+          type="button"
+          class="dk-toggle"
+          :class="{ on: draft.search.run_with_worker }"
+          :aria-pressed="draft.search.run_with_worker"
+          aria-label="Run discovery with worker"
+          data-testid="search-run-with-worker"
+          @click="draft.search.run_with_worker = !draft.search.run_with_worker"
+        ></button>
+      </div>
+
+      <div class="flex items-center justify-between gap-4 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Manual discovery</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">RUNS ONLY THE SEARCH, WITH ITS OWN LOG SECTION</small>
+        </div>
+        <button type="button" class="dk-btn" :disabled="!draft.search.enabled" data-testid="run-discovery" @click="runDiscovery">
+          RUN DISCOVERY NOW
+        </button>
+      </div>
+
       <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
         <div>
           <b class="block text-[13px] font-medium">Queries</b>
@@ -551,6 +592,52 @@ async function save() {
       <button type="button" class="dk-btn dk-btn-danger" :disabled="state.busy" data-testid="rescore-all" @click="rescoreAll">
         RESCORE NOW
       </button>
+    </div>
+
+    <!-- 06 DANGER ZONE -->
+    <div class="mt-8 flex items-baseline gap-3 border-b border-white/8 pb-2.5" data-testid="section-danger-zone">
+      <b class="font-mono text-[10px] tracking-[0.14em] text-err">06</b>
+      <h2 class="m-0 text-[16px] font-semibold uppercase tracking-[0.04em] text-err">DANGER ZONE</h2>
+    </div>
+
+    <div class="grid grid-cols-2 gap-3 max-[1100px]:grid-cols-1">
+      <div class="flex flex-col gap-3 border border-err/40 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Delete all jobs</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">
+            REMOVES {{ state.stats?.total ?? 0 }} STORED ROLE(S) · PROFILE AND SETTINGS ARE KEPT
+          </small>
+        </div>
+        <div class="flex items-center gap-2">
+          <input
+            v-model="deleteConfirm"
+            class="dk-input"
+            placeholder="TYPE DELETE"
+            data-testid="delete-jobs-confirm"
+          />
+          <button
+            type="button"
+            class="dk-btn dk-btn-danger shrink-0"
+            :disabled="deletingJobs || deleteConfirm.trim().toUpperCase() !== 'DELETE'"
+            data-testid="delete-jobs"
+            @click="handleClearJobs"
+          >
+            {{ deletingJobs ? 'DELETING…' : 'DELETE ALL JOBS' }}
+          </button>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between gap-4 border border-err/40 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Delete all logs</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">
+            CLEARS THE RUN HISTORY · {{ state.status?.total_logs ?? 0 }} LINE(S)
+          </small>
+        </div>
+        <button type="button" class="dk-btn dk-btn-danger" data-testid="delete-logs" @click="clearLogs">
+          DELETE LOGS
+        </button>
+      </div>
     </div>
 
     <div class="mt-4 flex items-center justify-between gap-4 border-t border-white/8 py-4 font-mono text-[9.5px] uppercase tracking-[0.14em] text-dim max-[900px]:flex-col max-[900px]:items-start">

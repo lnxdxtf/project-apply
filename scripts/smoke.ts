@@ -341,10 +341,22 @@ try {
   await cdp.click(byTestId('log-level-all'));
   await Bun.sleep(200);
 
+  const groupCount = () => cdp.count('[data-testid^="log-group-toggle-"]');
+  const groupsBefore = await groupCount();
   await cdp.click(byTestId('logs-run-now'));
   await Bun.sleep(1500);
-  const linesAfter = await cdp.count(byTestId('log-line'));
-  check('logs update live', linesAfter > logLines, `${logLines} -> ${linesAfter} lines`);
+  const groupsAfter = await groupCount();
+  check('logs create a new run section', groupsAfter > groupsBefore, `${groupsBefore} -> ${groupsAfter} runs`);
+
+  // Collapsible sections: toggling the newest header hides its lines.
+  const lastToggle = `[data-testid="log-group-toggle-run-${groupsAfter}"]`;
+  const linesOpen = await cdp.count(byTestId('log-line'));
+  await cdp.click(lastToggle);
+  await Bun.sleep(250);
+  const linesCollapsed = await cdp.count(byTestId('log-line'));
+  check('run section collapses', linesCollapsed < linesOpen, `${linesOpen} -> ${linesCollapsed} lines`);
+  await cdp.click(lastToggle);
+  await Bun.sleep(250);
 
   // Force a small viewport on the terminal, add more logs and confirm autoscroll.
   await cdp.eval(`(() => {
@@ -388,6 +400,17 @@ try {
     'headline follows the active tab',
     ((await cdp.text('h1')) ?? '').toUpperCase().includes('POSITIONS')
   );
+
+  // Danger zone: typed confirmation wipes the stored jobs.
+  await cdp.click(byTestId('nav-settings'));
+  await Bun.sleep(400);
+  await cdp.fill(byTestId('delete-jobs-confirm'), 'DELETE');
+  await Bun.sleep(150);
+  await cdp.click(byTestId('delete-jobs'));
+  await Bun.sleep(900);
+  await cdp.click(byTestId('nav-jobs'));
+  await Bun.sleep(500);
+  check('danger zone deletes all jobs', (await cdp.count(byTestId('jobs-empty'))) === 1);
 } catch (err) {
   problems.push(`script error: ${err instanceof Error ? err.message : String(err)}`);
 } finally {

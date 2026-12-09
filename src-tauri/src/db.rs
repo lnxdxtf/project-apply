@@ -5,7 +5,7 @@ use chrono::Utc;
 use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter, types::Value};
 
 use crate::error::{AppError, AppResult};
-use crate::models::{Job, JobsQuery, LogEntry, RunSummary, Stats};
+use crate::models::{Job, JobsQuery, LogEntry, RunSummary, SourceSummary, Stats};
 use crate::profile::Profile;
 use crate::settings::Settings;
 
@@ -114,6 +114,34 @@ impl Db {
                 summary     TEXT
             );
             "#,
+        )?;
+        drop(conn);
+        self.ensure_log_columns()?;
+        Ok(())
+    }
+
+    /// Logs gained run grouping after the first release, so old databases need
+    /// the new columns added in place.
+    fn ensure_log_columns(&self) -> AppResult<()> {
+        let conn = self.lock()?;
+        let existing: Vec<String> = conn
+            .prepare("PRAGMA table_info(logs)")?
+            .query_map([], |row| row.get::<_, String>(1))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+
+        for (name, decl) in [
+            ("run_id", "INTEGER"),
+            ("error", "TEXT"),
+            ("updated_at", "TEXT"),
+        ] {
+            if !existing.iter().any(|column| column == name) {
+                conn.execute(&format!("ALTER TABLE logs ADD COLUMN {name} {decl}"), [])?;
+            }
+        }
+
+        conn.execute_batch(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_logs_run_scope
+             ON logs(run_id, scope) WHERE run_id IS NOT NULL;",
         )?;
         Ok(())
     }
@@ -424,6 +452,14 @@ impl Db {
 
     // -------------------------------------------------------------------- logs
 
+    fn log_by_id(&self, conn: &Connection, id: i64) -> AppResult<Option<LogEntry>> {
+        let mut stmt = conn.prepare(
+            "SELECT id, ts, level, scope, message, meta, run_id, error, updated_at
+             FROM logs WHERE id = ?1",
+        )?;
+        Ok(stmt.query_row(params![id], row_to_log).optional()?)
+    }
+
     pub fn insert_log(
         &self,
         level: &str,
@@ -435,35 +471,64 @@ impl Db {
         let ts = Utc::now().to_rfc3339();
         let meta_text = meta.map(serde_json::to_string).transpose()?;
         conn.execute(
-            "INSERT INTO logs (ts, level, scope, message, meta) VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO logs (ts, level, scope, message, meta, run_id, error, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, NULL, NULL, ?1)",
             params![ts, level, scope, message, meta_text],
         )?;
-        Ok(LogEntry {
-            id: conn.last_insert_rowid(),
-            ts,
-            level: level.to_string(),
-            scope: scope.to_string(),
-            message: message.to_string(),
-            meta: meta.cloned(),
-        })
+        let entry = self.log_by_id(&conn, conn.last_insert_rowid())?;
+        entry.ok_or_else(|| AppError("log não encontrado".into()))
+    }
+
+    /// One line per (run, scope): creates it on first call and updates in place
+    /// afterwards. Returns the persisted entry (with a stable id).
+    pub fn upsert_run_log(
+        &self,
+        run_id: i64,
+        level: &str,
+        scope: &str,
+        message: &str,
+        error: Option<&str>,
+    ) -> AppResult<LogEntry> {
+        let conn = self.lock()?;
+        let now = Utc::now().to_rfc3339();
+        let existing: Option<i64> = conn
+            .query_row(
+                "SELECT id FROM logs WHERE run_id = ?1 AND scope = ?2",
+                params![run_id, scope],
+                |row| row.get(0),
+            )
+            .optional()?;
+
+        let id = match existing {
+            Some(id) => {
+                conn.execute(
+                    "UPDATE logs SET level = ?2, message = ?3, error = ?4, updated_at = ?5
+                     WHERE id = ?1",
+                    params![id, level, message, error, now],
+                )?;
+                id
+            }
+            None => {
+                conn.execute(
+                    "INSERT INTO logs (ts, level, scope, message, meta, run_id, error, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, NULL, ?5, ?6, ?1)",
+                    params![now, level, scope, message, run_id, error],
+                )?;
+                conn.last_insert_rowid()
+            }
+        };
+
+        let entry = self.log_by_id(&conn, id)?;
+        entry.ok_or_else(|| AppError("log não encontrado".into()))
     }
 
     pub fn list_logs(&self, limit: u32) -> AppResult<Vec<LogEntry>> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(
-            "SELECT id, ts, level, scope, message, meta FROM logs ORDER BY id DESC LIMIT ?1",
+            "SELECT id, ts, level, scope, message, meta, run_id, error, updated_at
+             FROM logs ORDER BY id DESC LIMIT ?1",
         )?;
-        let rows = stmt.query_map(params![limit.clamp(1, 5000)], |r| {
-            let meta: Option<String> = r.get(5)?;
-            Ok(LogEntry {
-                id: r.get(0)?,
-                ts: r.get(1)?,
-                level: r.get(2)?,
-                scope: r.get(3)?,
-                message: r.get(4)?,
-                meta: meta.and_then(|m| serde_json::from_str(&m).ok()),
-            })
-        })?;
+        let rows = stmt.query_map(params![limit.clamp(1, 5000)], row_to_log)?;
         let mut out = rows.collect::<rusqlite::Result<Vec<_>>>()?;
         out.reverse();
         Ok(out)
@@ -487,6 +552,13 @@ impl Db {
         let conn = self.lock()?;
         conn.execute("DELETE FROM logs", [])?;
         Ok(())
+    }
+
+    /// Danger zone: removes every stored job. Profile, settings and logs are kept.
+    pub fn clear_jobs(&self) -> AppResult<i64> {
+        let conn = self.lock()?;
+        let removed = conn.execute("DELETE FROM jobs", [])?;
+        Ok(removed as i64)
     }
 
     /// A run that was still "running" when the app died can never finish on its own.
@@ -519,6 +591,49 @@ impl Db {
                 summary.status,
                 serde_json::to_string(summary)?
             ],
+        )?;
+        Ok(())
+    }
+
+    pub fn latest_running_run(&self) -> AppResult<Option<i64>> {
+        let conn = self.lock()?;
+        Ok(conn
+            .query_row(
+                "SELECT id FROM worker_runs WHERE status = 'running' ORDER BY id DESC LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    /// A cycle that returned an error never reached `finish_run`, so close the
+    /// row here to keep the run history honest.
+    pub fn fail_run(&self, run_id: i64, message: &str) -> AppResult<()> {
+        let conn = self.lock()?;
+        let (trigger, started_at): (String, String) = conn.query_row(
+            "SELECT trigger, started_at FROM worker_runs WHERE id = ?1",
+            params![run_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let finished_at = Utc::now().to_rfc3339();
+        let summary = RunSummary {
+            run_id,
+            trigger,
+            started_at,
+            finished_at: Some(finished_at.clone()),
+            status: "error".into(),
+            errors: 1,
+            sources: vec![SourceSummary {
+                source: "worker".into(),
+                ok: false,
+                fetched: 0,
+                error: Some(message.to_string()),
+            }],
+            ..Default::default()
+        };
+        conn.execute(
+            "UPDATE worker_runs SET status = 'error', finished_at = ?2, summary = ?3 WHERE id = ?1",
+            params![run_id, finished_at, serde_json::to_string(&summary)?],
         )?;
         Ok(())
     }
@@ -561,4 +676,97 @@ fn row_to_job(r: &Row<'_>) -> rusqlite::Result<Job> {
         applied_at: r.get(17)?,
         notes: r.get(18)?,
     })
+}
+
+fn row_to_log(row: &Row<'_>) -> rusqlite::Result<LogEntry> {
+    let meta: Option<String> = row.get(5)?;
+    Ok(LogEntry {
+        id: row.get(0)?,
+        ts: row.get(1)?,
+        level: row.get(2)?,
+        scope: row.get(3)?,
+        message: row.get(4)?,
+        meta: meta.and_then(|value| serde_json::from_str(&value).ok()),
+        run_id: row.get(6)?,
+        error: row.get(7)?,
+        updated_at: row.get(8)?,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_db(tag: &str) -> (Db, PathBuf) {
+        let mut path = std::env::temp_dir();
+        path.push(format!(
+            "project-apply-test-{tag}-{}-{:?}.sqlite3",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        (Db::open(&path).expect("open test db"), path)
+    }
+
+    fn cleanup(path: &Path) {
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
+    }
+
+    #[test]
+    fn run_logs_keep_one_line_per_scope() {
+        let (db, path) = temp_db("logs");
+        let run = db.start_run("test").unwrap();
+        let first = db
+            .upsert_run_log(run, "running", "gupy:dev", "fetching...", None)
+            .unwrap();
+        let second = db
+            .upsert_run_log(run, "ok", "gupy:dev", "10 job(s) read", None)
+            .unwrap();
+
+        assert_eq!(first.id, second.id, "same row is updated in place");
+        assert_eq!(second.level, "ok");
+        assert_eq!(db.list_logs(50).unwrap().len(), 1);
+
+        // Another run writes its own line for the same scope.
+        let other = db.start_run("test").unwrap();
+        db.upsert_run_log(other, "ok", "gupy:dev", "3 job(s) read", None)
+            .unwrap();
+        assert_eq!(db.list_logs(50).unwrap().len(), 2);
+
+        drop(db);
+        cleanup(&path);
+    }
+
+    #[test]
+    fn failed_run_is_closed_with_an_error_summary() {
+        let (db, path) = temp_db("runs");
+        let run = db.start_run("manual").unwrap();
+        assert_eq!(db.latest_running_run().unwrap(), Some(run));
+
+        db.fail_run(run, "boom").unwrap();
+
+        assert!(db.latest_running_run().unwrap().is_none());
+        let runs = db.list_runs(10).unwrap();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].status, "error");
+        assert!(runs[0].finished_at.is_some());
+        assert_eq!(runs[0].sources[0].error.as_deref(), Some("boom"));
+
+        drop(db);
+        cleanup(&path);
+    }
+
+    #[test]
+    fn clear_jobs_keeps_profile_and_logs() {
+        let (db, path) = temp_db("danger");
+        db.insert_log("ok", "worker", "hello", None).unwrap();
+        let removed = db.clear_jobs().unwrap();
+        assert_eq!(removed, 0);
+        assert_eq!(db.count_logs().unwrap(), 1);
+
+        drop(db);
+        cleanup(&path);
+    }
 }

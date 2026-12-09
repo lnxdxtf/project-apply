@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use futures::future::join_all;
+use futures::stream::{FuturesUnordered, StreamExt};
 use serde_json::Value;
 use tauri::{AppHandle, Emitter};
 
@@ -90,8 +90,42 @@ pub fn log(
                 scope: scope.to_string(),
                 message,
                 meta,
+                run_id: None,
+                error: None,
+                updated_at: None,
             };
             let _ = app.emit("worker-log", &entry);
+        }
+    }
+}
+
+/// One line per (run, scope). Emitted with the same id so the UI replaces it
+/// in place instead of appending a new line.
+pub fn log_run(
+    app: &AppHandle,
+    db: &Db,
+    run_id: i64,
+    level: &str,
+    scope: &str,
+    message: impl Into<String>,
+    error: Option<&str>,
+) -> Option<LogEntry> {
+    let message = message.into();
+    match db.upsert_run_log(run_id, level, scope, &message, error) {
+        Ok(entry) => {
+            let _ = app.emit("worker-log", &entry);
+            Some(entry)
+        }
+        Err(err) => {
+            log(
+                app,
+                db,
+                "error",
+                "worker",
+                format!("failed to write log: {err}"),
+                None,
+            );
+            None
         }
     }
 }
@@ -118,12 +152,26 @@ pub async fn run_cycle(app: AppHandle, state: Arc<AppState>, trigger: String) ->
     state.worker.running.store(false, Ordering::SeqCst);
 
     if let Err(err) = &result {
+        let message = err.to_string();
+        // Close the open section so the UI never spins forever on a dead run.
+        if let Ok(Some(run_id)) = state.db.latest_running_run() {
+            let _ = state.db.fail_run(run_id, &message);
+            log_run(
+                &app,
+                &state.db,
+                run_id,
+                "error",
+                "worker",
+                "run aborted",
+                Some(&message),
+            );
+        }
         log(
             &app,
             &state.db,
             "error",
-            "worker",
-            format!("ciclo finalizado com erro: {err}"),
+            "system",
+            format!("worker cycle failed: {message}"),
             None,
         );
     }
@@ -138,17 +186,16 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
     let run_id = db.start_run(trigger)?;
     let started_at = Utc::now().to_rfc3339();
 
-    log(
+    let planned = planned_sources(&settings);
+    let header_scope = "worker";
+
+    log_run(
         app,
         db,
-        "info",
-        "worker",
-        format!(
-            "cycle #{run_id} started (trigger: {trigger}) — sources: {} ashby, {} greenhouse, remoteok={}",
-            settings.sources.ashby.len(),
-            settings.sources.greenhouse.len(),
-            settings.sources.remoteok
-        ),
+        run_id,
+        "running",
+        header_scope,
+        format!("run #{run_id} started · trigger {trigger}"),
         None,
     );
 
@@ -157,77 +204,30 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
             app,
             db,
             "warn",
-            "worker",
+            "system",
             "no resume imported: scoring stays neutral (5.0) until you import a PDF",
+            None,
+        );
+    }
+
+    if planned.is_empty() {
+        log_run(
+            app,
+            db,
+            run_id,
+            "warn",
+            "setup",
+            "no sources enabled in settings",
             None,
         );
     }
 
     let client = sources::http_client()?;
     let limit = settings.schedule.max_jobs_per_source.max(1);
-    let mut tasks = Vec::new();
 
-    for slug in &settings.sources.ashby {
-        tasks.push(fetch_source(
-            client.clone(),
-            SourceKind::Ashby(slug.clone()),
-            limit,
-        ));
-    }
-
-    for token in &settings.sources.greenhouse {
-        tasks.push(fetch_source(
-            client.clone(),
-            SourceKind::Greenhouse(token.clone()),
-            limit,
-        ));
-    }
-
-    if settings.sources.remoteok {
-        tasks.push(fetch_source(client.clone(), SourceKind::RemoteOk, limit));
-    }
-
-    for term in &settings.sources.gupy_terms {
-        let term = term.trim();
-        if term.is_empty() {
-            continue;
-        }
-        tasks.push(fetch_source(
-            client.clone(),
-            SourceKind::Gupy(term.to_string()),
-            limit,
-        ));
-    }
-
-    if settings.sources.programathor {
-        tasks.push(fetch_source(
-            client.clone(),
-            SourceKind::Programathor,
-            limit,
-        ));
-    }
-
-    if settings.sources.himalayas {
-        tasks.push(fetch_source(client.clone(), SourceKind::Himalayas, limit));
-    }
-
-    if settings.search.enabled {
-        tasks.push(fetch_source(
-            client.clone(),
-            SourceKind::Search(Box::new(settings.search.clone())),
-            limit,
-        ));
-    }
-
-    if tasks.is_empty() {
-        log(
-            app,
-            db,
-            "warn",
-            "worker",
-            "no sources enabled in settings",
-            None,
-        );
+    // One line per source, created up-front so the UI can show it as running.
+    for (label, _) in &planned {
+        log_run(app, db, run_id, "running", label, "fetching…", None);
     }
 
     let mut summary = RunSummary {
@@ -238,16 +238,29 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
         ..Default::default()
     };
 
-    let results = join_all(tasks).await;
+    let mut stream = FuturesUnordered::new();
+    for (_, kind) in planned {
+        stream.push(fetch_source(client.clone(), kind, limit));
+    }
 
     let mut fetched_by_label: BTreeMap<String, u32> = BTreeMap::new();
     let mut all_jobs: Vec<NormalizedJob> = Vec::new();
 
-    for (label, result) in results {
+    while let Some((label, result)) = stream.next().await {
         match result {
             Ok(mut jobs) => {
-                fetched_by_label.insert(label.clone(), jobs.len() as u32);
-                summary.fetched += jobs.len() as u32;
+                let fetched = jobs.len() as u32;
+                fetched_by_label.insert(label.clone(), fetched);
+                summary.fetched += fetched;
+                log_run(
+                    app,
+                    db,
+                    run_id,
+                    "running",
+                    &label,
+                    format!("{fetched} job(s) read — saving…"),
+                    None,
+                );
                 for job in jobs.iter_mut() {
                     job.collected_from = Some(label.clone());
                 }
@@ -265,13 +278,14 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
                     fetched: 0,
                     error: Some(err.clone()),
                 });
-                log(
+                log_run(
                     app,
                     db,
+                    run_id,
                     if cooling { "warn" } else { "error" },
                     &label,
-                    format!("source request failed: {err}"),
-                    None,
+                    "source request failed",
+                    Some(&err),
                 );
             }
         }
@@ -280,13 +294,14 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
     let before_dedupe = all_jobs.len();
     let jobs = sources::dedupe_all(all_jobs);
     if jobs.len() < before_dedupe {
-        log(
+        log_run(
             app,
             db,
-            "info",
-            "worker",
+            run_id,
+            "ok",
+            "dedupe",
             format!(
-                "{} duplicate posting(s) across sources or regions were merged",
+                "{} duplicate posting(s) merged across sources",
                 before_dedupe - jobs.len()
             ),
             None,
@@ -294,7 +309,6 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
     }
 
     let mut per_label: BTreeMap<String, (u32, u32, u32)> = BTreeMap::new();
-    let mut highlights: Vec<(f32, String, String, String)> = Vec::new();
     let mut failed: u32 = 0;
 
     for normalized in jobs {
@@ -310,12 +324,6 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
                 }
                 if outcome.inserted {
                     entry.0 += 1;
-                    highlights.push((
-                        outcome.job.score,
-                        outcome.job.company.clone(),
-                        outcome.job.title.clone(),
-                        outcome.job.source.clone(),
-                    ));
                 } else {
                     entry.1 += 1;
                 }
@@ -347,44 +355,17 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
             error: None,
         });
 
-        let filtered_note = if filtered > 0 {
-            format!(", {filtered} filtered")
-        } else {
-            String::new()
-        };
-        let (source_name, source_arg) = label
-            .split_once(':')
-            .map(|(a, b)| (a.to_string(), b.to_string()))
-            .unwrap_or((label.clone(), String::new()));
-        log(
-            app,
-            db,
-            "success",
-            label,
-            format!(
-                "{fetched} job(s) read — {inserted} new, {updated} already known{filtered_note}"
-            ),
-            Some(serde_json::json!({
-                "source": source_name,
-                "board": source_arg,
-                "fetched": fetched,
-                "inserted": inserted,
-                "updated": updated,
-                "filtered": filtered,
-            })),
-        );
-    }
-
-    highlights.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
-    for (score, company, title, source) in highlights.iter().take(25) {
-        log(
-            app,
-            db,
-            "job",
-            source,
-            format!("new match {score:.1}/10 — {company} · {title}"),
-            None,
-        );
+        let mut parts = vec![format!("{fetched} job(s) read")];
+        if inserted > 0 {
+            parts.push(format!("{inserted} new"));
+        }
+        if updated > 0 {
+            parts.push(format!("{updated} known"));
+        }
+        if filtered > 0 {
+            parts.push(format!("{filtered} filtered"));
+        }
+        log_run(app, db, run_id, "ok", label, parts.join(" · "), None);
     }
 
     let finished_at = Utc::now().to_rfc3339();
@@ -397,20 +378,43 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
     *lock(&state.worker.last_summary) = Some(summary.clone());
     *lock(&state.worker.last_run_at) = Some(finished_at);
 
-    log(
-        app,
-        db,
-        if summary.status == "error" {
+    let failed: Vec<String> = summary
+        .sources
+        .iter()
+        .filter(|source| !source.ok)
+        .filter_map(|source| {
+            source
+                .error
+                .clone()
+                .map(|error| format!("{}: {error}", source.source))
+        })
+        .collect();
+    let level = if summary.status == "error" || !failed.is_empty() {
+        if summary.inserted == 0 && summary.fetched == 0 {
             "error"
         } else {
-            "success"
-        },
-        "worker",
+            "warn"
+        }
+    } else {
+        "ok"
+    };
+    let failure_text = if failed.is_empty() {
+        None
+    } else {
+        Some(failed.join(" · "))
+    };
+
+    log_run(
+        app,
+        db,
+        run_id,
+        level,
+        header_scope,
         format!(
-            "cycle #{run_id} done: {} fetched, {} new, {} filtered, {} errors",
+            "run #{run_id} finished · {} fetched · {} new · {} filtered · {} error(s)",
             summary.fetched, summary.inserted, summary.filtered_out, summary.errors
         ),
-        Some(serde_json::to_value(&summary)?),
+        failure_text.as_deref(),
     );
 
     let _ = app.emit("worker-run", &summary);
@@ -426,6 +430,207 @@ enum SourceKind {
     Programathor,
     Himalayas,
     Search(Box<crate::settings::Search>),
+}
+
+/// Sources that will run in this cycle, with the label used in the logs.
+fn planned_sources(settings: &crate::settings::Settings) -> Vec<(String, SourceKind)> {
+    let mut planned: Vec<(String, SourceKind)> = Vec::new();
+
+    for slug in &settings.sources.ashby {
+        planned.push((format!("ashby:{slug}"), SourceKind::Ashby(slug.clone())));
+    }
+    for token in &settings.sources.greenhouse {
+        planned.push((
+            format!("greenhouse:{token}"),
+            SourceKind::Greenhouse(token.clone()),
+        ));
+    }
+    if settings.sources.remoteok {
+        planned.push(("remoteok".into(), SourceKind::RemoteOk));
+    }
+    for term in &settings.sources.gupy_terms {
+        let term = term.trim();
+        if !term.is_empty() {
+            planned.push((format!("gupy:{term}"), SourceKind::Gupy(term.to_string())));
+        }
+    }
+    if settings.sources.programathor {
+        planned.push(("programathor".into(), SourceKind::Programathor));
+    }
+    if settings.sources.himalayas {
+        planned.push(("himalayas".into(), SourceKind::Himalayas));
+    }
+    if settings.search.enabled && settings.search.run_with_worker {
+        planned.push((
+            "search:ddg".into(),
+            SourceKind::Search(Box::new(settings.search.clone())),
+        ));
+    }
+
+    planned
+}
+
+/// Discovery-only run (DuckDuckGo), triggered manually from Settings.
+pub async fn run_discovery(app: AppHandle, state: Arc<AppState>) -> AppResult<()> {
+    if state
+        .worker
+        .running
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        log(
+            &app,
+            &state.db,
+            "warn",
+            "system",
+            "a run is already in progress; ignoring the discovery trigger",
+            None,
+        );
+        return Ok(());
+    }
+
+    let result = run_discovery_inner(&app, &state).await;
+    state.worker.running.store(false, Ordering::SeqCst);
+    if let Err(err) = &result {
+        let message = err.to_string();
+        if let Ok(Some(run_id)) = state.db.latest_running_run() {
+            let _ = state.db.fail_run(run_id, &message);
+            log_run(
+                &app,
+                &state.db,
+                run_id,
+                "error",
+                "worker",
+                "discovery aborted",
+                Some(&message),
+            );
+        }
+        log(
+            &app,
+            &state.db,
+            "error",
+            "system",
+            format!("discovery run failed: {message}"),
+            None,
+        );
+    }
+    let _ = app.emit("worker-status", ());
+    result
+}
+
+async fn run_discovery_inner(app: &AppHandle, state: &Arc<AppState>) -> AppResult<()> {
+    let db = &state.db;
+    let settings = db.get_settings()?;
+    let profile = db.get_profile()?;
+    let run_id = db.start_run("discovery")?;
+    let started_at = Utc::now().to_rfc3339();
+    let scope = "search:ddg";
+
+    log_run(
+        app,
+        db,
+        run_id,
+        "running",
+        "worker",
+        format!("discovery run #{run_id} started"),
+        None,
+    );
+    log_run(
+        app,
+        db,
+        run_id,
+        "running",
+        scope,
+        "querying DuckDuckGo…",
+        None,
+    );
+
+    let mut summary = RunSummary {
+        run_id,
+        trigger: "discovery".into(),
+        started_at,
+        status: "ok".into(),
+        ..Default::default()
+    };
+
+    let client = sources::http_client()?;
+    match search::discover(&client, &settings.search).await {
+        Ok(jobs) => {
+            let found = jobs.len() as u32;
+            summary.fetched = found;
+            for normalized in jobs {
+                match persist_job(db, normalized, profile.as_ref(), &settings) {
+                    Ok(outcome) => {
+                        if outcome.inserted {
+                            summary.inserted += 1;
+                        } else {
+                            summary.updated += 1;
+                        }
+                        if outcome.filtered {
+                            summary.filtered_out += 1;
+                        }
+                    }
+                    Err(_) => summary.errors += 1,
+                }
+            }
+            log_run(
+                app,
+                db,
+                run_id,
+                if summary.errors > 0 { "warn" } else { "ok" },
+                scope,
+                format!(
+                    "{} posting(s) extracted · {} new · {} filtered",
+                    found, summary.inserted, summary.filtered_out
+                ),
+                None,
+            );
+        }
+        Err(err) => {
+            let message = err.to_string();
+            let cooling = message.contains("cooling down");
+            if !cooling {
+                summary.errors += 1;
+            }
+            log_run(
+                app,
+                db,
+                run_id,
+                if cooling { "warn" } else { "error" },
+                scope,
+                "discovery failed",
+                Some(&message),
+            );
+        }
+    }
+
+    let finished_at = Utc::now().to_rfc3339();
+    summary.finished_at = Some(finished_at.clone());
+    summary.status = if summary.errors > 0 && summary.fetched == 0 {
+        "error".into()
+    } else {
+        "ok".into()
+    };
+    db.finish_run(&summary)?;
+    *lock(&state.worker.last_summary) = Some(summary.clone());
+    *lock(&state.worker.last_run_at) = Some(finished_at);
+
+    log_run(
+        app,
+        db,
+        run_id,
+        if summary.errors > 0 { "warn" } else { "ok" },
+        "worker",
+        format!(
+            "discovery run #{run_id} finished · {} posting(s)",
+            summary.fetched
+        ),
+        None,
+    );
+
+    let _ = app.emit("worker-run", &summary);
+    let _ = app.emit("jobs-updated", ());
+    Ok(())
 }
 
 /// One retry with a short backoff: large board payloads occasionally fail to
@@ -499,7 +704,6 @@ async fn fetch_source(
 struct PersistOutcome {
     inserted: bool,
     filtered: bool,
-    job: Job,
 }
 
 fn persist_job(
@@ -547,11 +751,7 @@ fn persist_job(
     };
 
     let inserted = db.upsert_job(&job)?;
-    Ok(PersistOutcome {
-        inserted,
-        filtered,
-        job,
-    })
+    Ok(PersistOutcome { inserted, filtered })
 }
 
 pub fn spawn_scheduler(app: AppHandle, state: Arc<AppState>) {

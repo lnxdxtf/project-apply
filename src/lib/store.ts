@@ -94,7 +94,7 @@ export async function refreshStatus() {
 }
 
 export async function refreshLogs() {
-  state.logs = IS_TAURI ? await api.getLogs(500) : [...demo.logs];
+  state.logs = IS_TAURI ? await api.getLogs(600) : [...demo.logs];
 }
 
 export async function refreshSettings() {
@@ -121,14 +121,20 @@ export async function runCycleNow() {
   try {
     if (!IS_TAURI) {
       state.status = { ...demoWorkerStatus(demo), running: true };
-      pushDemoLog(demo, 'info', 'worker', 'cycle started (demo mode)');
+      const runId = (demo.status.last_summary?.run_id ?? 0) + 1;
+      pushDemoLog(demo, 'running', 'worker', `run #${runId} started · trigger manual`, runId);
+      pushDemoLog(demo, 'running', 'gupy:desenvolvedor', 'fetching…', runId);
+      pushDemoLog(demo, 'running', 'ashby:linear', 'fetching…', runId);
       setTimeout(() => {
         const summary = demoRunCycle(demo);
+        pushDemoLog(demo, 'ok', 'gupy:desenvolvedor', '16 job(s) read · 1 new · 4 filtered', runId);
+        pushDemoLog(demo, 'ok', 'ashby:linear', '22 job(s) read · 0 new · 2 filtered', runId);
         pushDemoLog(
           demo,
-          'success',
+          'ok',
           'worker',
-          `cycle #${summary.run_id} done: ${summary.fetched} fetched, ${summary.inserted} new, ${summary.filtered_out} filtered`
+          `run #${runId} finished · ${summary.fetched} fetched · ${summary.inserted} new · ${summary.filtered_out} filtered · 0 error(s)`,
+          runId,
         );
         demo.status = { ...demo.status, running: false, last_run_at: summary.finished_at, last_summary: summary };
         state.status = demoWorkerStatus(demo);
@@ -204,7 +210,7 @@ export async function importCvFromText(text: string, filename?: string) {
       persistDemo(demo);
       pushDemoLog(
         demo,
-        'success',
+        'ok',
         'profile',
         `resume imported (demo): ${profile.skills.length} skills detected`
       );
@@ -290,7 +296,38 @@ export async function clearLogs() {
     }
     await api.clearLogs();
     state.logs = [];
-    notify('success', 'Logs limpos.');
+    notify('success', 'Logs cleared.');
+  } catch (err) {
+    notify('error', String(err));
+  }
+}
+
+export async function clearJobs() {
+  try {
+    if (!IS_TAURI) {
+      demo.jobs = [];
+      persistDemo(demo);
+      await Promise.all([refreshJobs(), refreshStats()]);
+      notify('success', 'All demo jobs deleted.');
+      return;
+    }
+    const removed = await api.clearJobs();
+    notify('success', `${removed} job(s) deleted.`);
+    await Promise.all([refreshJobs(), refreshStats(), refreshLogs()]);
+  } catch (err) {
+    notify('error', String(err));
+  }
+}
+
+export async function runDiscovery() {
+  try {
+    if (!IS_TAURI) {
+      notify('info', 'Discovery needs the desktop app and a reachable search provider.');
+      return;
+    }
+    await api.runDiscoveryNow();
+    notify('info', 'Discovery started. Watch the logs.');
+    await refreshStatus();
   } catch (err) {
     notify('error', String(err));
   }
@@ -318,7 +355,12 @@ function applyDemoFilters() {
 // ------------------------------------------------------------------- events
 
 function pushLog(entry: LogEntry) {
-  if (state.logs.some((l) => l.id !== 0 && l.id === entry.id)) return;
+  const index = state.logs.findIndex((log) => log.id !== 0 && log.id === entry.id);
+  if (index >= 0) {
+    // Same row updated in place (run grouping): replace instead of appending.
+    state.logs[index] = entry;
+    return;
+  }
   state.logs.push(entry);
   if (state.logs.length > 900) {
     state.logs.splice(0, state.logs.length - 900);
@@ -401,6 +443,16 @@ export function utcClock(date = new Date()): string {
 
 export function fmtNumber(value: number): string {
   return new Intl.NumberFormat('en-US').format(value);
+}
+
+/** Highest run id currently present in the loaded logs (the active or latest run). */
+export function latestLogRunId(): number | null {
+  let latest: number | null = null;
+  for (const log of state.logs) {
+    if (log.run_id === null) continue;
+    if (latest === null || log.run_id > latest) latest = log.run_id;
+  }
+  return latest;
 }
 
 export function scoreBand(score: number): 'high' | 'mid' | 'low' {

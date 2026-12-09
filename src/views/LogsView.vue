@@ -1,15 +1,13 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { computed } from 'vue';
 
 import LogTerminal from '../components/LogTerminal.vue';
 import WorkerCard from '../components/WorkerCard.vue';
-import { clearLogs, fmtNumber, runCycleNow, state } from '../lib/store';
+import { clearLogs, fmtNumber, latestLogRunId, runCycleNow, state } from '../lib/store';
 
 const levels = [
   { value: 'all', label: 'ALL' },
-  { value: 'job', label: 'MATCHES' },
-  { value: 'success', label: 'SUCCESS' },
-  { value: 'info', label: 'INFO' },
+  { value: 'running', label: 'RUNNING' },
   { value: 'warn', label: 'WARN' },
   { value: 'error', label: 'ERROR' },
 ];
@@ -43,7 +41,7 @@ const cells = computed(() => [
         <div class="dk-eyebrow">WORKER TELEMETRY // TAIL -F</div>
         <h1 class="dk-h1">LOGS</h1>
         <p class="dk-sub">
-          LIVE FEED · RUN #{{ summary?.run_id ?? '—' }} · {{ (summary?.trigger ?? 'manual').toUpperCase() }}
+          LIVE FEED · RUN #{{ latestLogRunId() ?? summary?.run_id ?? '—' }} · {{ (summary?.trigger ?? 'manual').toUpperCase() }}
           <span v-if="summary?.finished_at"> · {{ fmtNumber(summary?.fetched ?? 0) }} FETCHED</span>
         </p>
       </div>

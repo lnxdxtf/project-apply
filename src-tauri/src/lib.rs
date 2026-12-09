@@ -93,6 +93,8 @@ pub fn run() {
             commands::set_cv_text,
             commands::update_profile,
             commands::run_cycle_now,
+            commands::run_discovery_now,
+            commands::clear_jobs,
             commands::get_status,
             commands::get_runs,
             commands::rescore_all,

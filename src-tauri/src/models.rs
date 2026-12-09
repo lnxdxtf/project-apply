@@ -59,10 +59,14 @@ pub struct Job {
 pub struct LogEntry {
     pub id: i64,
     pub ts: String,
+    /// running | ok | warn | error (legacy rows may hold info/success/job).
     pub level: String,
     pub scope: String,
     pub message: String,
     pub meta: Option<serde_json::Value>,
+    pub run_id: Option<i64>,
+    pub error: Option<String>,
+    pub updated_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

@@ -106,10 +106,28 @@ Camada opcional em **Settings → 04 DISCOVERY**:
 - Resultados de anúncio (`duckduckgo.com/y.js`), LinkedIn, Indeed, Glassdoor e agregadores
   similares são descartados: além de violar ToS, não têm dado estruturado.
 - Limites: `max_pages_per_cycle` (default 8), 1,2s entre queries e 300ms entre páginas.
+- **Run with worker** (default `false`): com ele desligado a busca não entra nos ciclos
+  automáticos. O botão **RUN DISCOVERY NOW** roda só a descoberta, criando a própria seção no log.
 - **Rate limit**: o DuckDuckGo bloqueia rajadas de consultas automatizadas. Ao receber a página
   de verificação, o provider entra em **cooldown de 30 min**, registra um `warn` (não conta como
   erro) e o resto do ciclo segue normalmente. Se o bloqueio persistir, as alternativas são
   aguardar a janela ou usar a Brave Search API (grátis até 2k consultas/mês, mas exige conta).
+
+## Logs
+
+O terminal agrupa as mensagens **por rodada do worker**:
+
+- Cada execução gera uma seção `RUN #N` (colapsável, cabeçalho com o resumo do ciclo).
+- Uma linha por fonte, criada como `fetching…` e atualizada em tempo real
+  (`20 job(s) read · 3 new · 2 filtered`) — o banco guarda uma linha por `(run_id, scope)`.
+- Ícones: `✓` sucesso, `✕` erro, `!` aviso, spinner ASCII enquanto `running`.
+- Em erro a linha mantém o último texto, fica vermelha e a linha seguinte mostra o motivo.
+- As 20 rodadas mais recentes ficam na tela; as antigas continuam no SQLite.
+
+## Danger zone
+
+Em **Settings → 06 DANGER ZONE**: apagar todas as vagas (exige digitar `DELETE`) e limpar o
+histórico de logs. Perfil e configurações são preservados.
 
 Boards grandes (Greenhouse ~3,6 MB) fazem retry automático com backoff e timeout de 60s.
 
