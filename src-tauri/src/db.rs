@@ -211,6 +211,28 @@ impl Db {
         Ok(())
     }
 
+    /// Free-form metadata (timestamps, cursors) stored next to the settings.
+    pub fn get_meta(&self, key: &str) -> AppResult<Option<String>> {
+        let conn = self.lock()?;
+        Ok(conn
+            .query_row(
+                "SELECT value FROM settings WHERE key = ?1",
+                params![format!("meta.{key}")],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn set_meta(&self, key: &str, value: &str) -> AppResult<()> {
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![format!("meta.{key}"), value],
+        )?;
+        Ok(())
+    }
+
     pub fn save_settings(&self, settings: &Settings) -> AppResult<()> {
         let conn = self.lock()?;
         conn.execute(
@@ -359,6 +381,19 @@ impl Db {
             sql.push_str(" AND remote = 1");
         }
 
+        if let Some(min) = query.min_coverage {
+            sql.push_str(" AND CAST(json_extract(match_data, '$.coverage') AS REAL) >= ?");
+            args.push(Value::Real(min as f64));
+        }
+        if let Some(max) = query.max_gaps {
+            sql.push_str(" AND json_array_length(json_extract(match_data, '$.gap_skills')) <= ?");
+            args.push(Value::Integer(max));
+        }
+        if let Some(since) = query.new_since.as_ref().filter(|s| !s.is_empty()) {
+            sql.push_str(" AND julianday(first_seen_at) > julianday(?)");
+            args.push(Value::Text(since.clone()));
+        }
+
         if let Some(days) = query.days.filter(|d| *d > 0) {
             // posted_at is RFC 3339 (may carry an offset), so compare via julianday.
             sql.push_str(
@@ -380,6 +415,10 @@ impl Db {
             Some("newest") => " ORDER BY last_seen_at DESC, score DESC, id ASC",
             Some("oldest") => " ORDER BY last_seen_at ASC, score ASC, id ASC",
             Some("score_asc") => " ORDER BY score ASC, last_seen_at DESC, id ASC",
+            Some("coverage") => {
+                " ORDER BY CAST(json_extract(match_data, '$.coverage') AS REAL) DESC, \
+                  json_array_length(json_extract(match_data, '$.gap_skills')) ASC, id ASC"
+            }
             Some("score") | Some("score_desc") | None => {
                 " ORDER BY score DESC, last_seen_at DESC, id ASC"
             }

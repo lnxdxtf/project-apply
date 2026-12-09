@@ -52,6 +52,14 @@ const draft = reactive<Settings>({
     avoid_stacks: [],
     unleveled_mid: true,
   },
+  notifications: {
+    enabled: false,
+    min_score: 7,
+    min_coverage_pct: 0,
+  },
+  system: {
+    autostart: true,
+  },
 });
 
 const addInput = ref<Record<string, string>>({});
@@ -87,6 +95,8 @@ function reset() {
     ...source.scoring,
     avoid_stacks: [...source.scoring.avoid_stacks],
   };
+  draft.notifications = { ...source.notifications };
+  draft.system = { ...source.system };
   addInput.value = {};
 }
 
@@ -731,9 +741,85 @@ async function save() {
       </div>
     </div>
 
-    <!-- 06 MAINTENANCE -->
+    <!-- 06 BACKGROUND -->
+    <div class="mt-8 flex items-baseline gap-3 border-b border-white/8 pb-2.5" data-testid="section-background">
+      <b class="font-mono text-[10px] tracking-[0.14em] text-lime">06</b>
+      <h2 class="m-0 text-[16px] font-semibold uppercase tracking-[0.04em]">BACKGROUND</h2>
+    </div>
+
+    <p class="mt-3 mb-3 font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">
+      CLOSING THE WINDOW KEEPS THE WORKER IN THE TRAY · QUIT FROM THE TRAY MENU
+    </p>
+
+    <div class="grid grid-cols-2 gap-3 max-[1100px]:grid-cols-1">
+      <div class="flex flex-col gap-3 border border-white/8 bg-surface p-4">
+        <div class="flex items-center justify-between gap-4">
+          <div>
+            <b class="block text-[13px] font-medium">Desktop notifications</b>
+            <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
+              >NEW ROLES ABOVE THE THRESHOLD</small
+            >
+          </div>
+          <button
+            type="button"
+            class="dk-toggle"
+            :class="{ on: draft.notifications.enabled }"
+            :aria-pressed="draft.notifications.enabled"
+            aria-label="Desktop notifications"
+            data-testid="notifications-toggle"
+            @click="draft.notifications.enabled = !draft.notifications.enabled"
+          ></button>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <label class="flex items-center justify-between gap-2 border border-white/8 px-2.5 py-1.5">
+            <span class="font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">MIN SCORE</span>
+            <input
+              v-model.number="draft.notifications.min_score"
+              type="number"
+              min="0"
+              max="10"
+              step="0.1"
+              class="w-[58px] border border-white/18 bg-transparent px-1.5 py-[3px] text-right font-mono text-[11px] outline-none focus:border-blue"
+              data-testid="notify-min-score"
+            />
+          </label>
+          <label class="flex items-center justify-between gap-2 border border-white/8 px-2.5 py-1.5">
+            <span class="font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">COVERAGE ≥ %</span>
+            <input
+              v-model.number="draft.notifications.min_coverage_pct"
+              type="number"
+              min="0"
+              max="100"
+              step="5"
+              class="w-[58px] border border-white/18 bg-transparent px-1.5 py-[3px] text-right font-mono text-[11px] outline-none focus:border-blue"
+              data-testid="notify-min-coverage"
+            />
+          </label>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between gap-4 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Launch at login</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
+            >STARTS HIDDEN IN THE TRAY</small
+          >
+        </div>
+        <button
+          type="button"
+          class="dk-toggle"
+          :class="{ on: draft.system.autostart }"
+          :aria-pressed="draft.system.autostart"
+          aria-label="Launch at login"
+          data-testid="autostart-toggle"
+          @click="draft.system.autostart = !draft.system.autostart"
+        ></button>
+      </div>
+    </div>
+
+    <!-- 07 MAINTENANCE -->
     <div class="mt-8 flex items-baseline gap-3 border-b border-white/8 pb-2.5" data-testid="section-danger">
-      <b class="font-mono text-[10px] tracking-[0.14em] text-err">06</b>
+      <b class="font-mono text-[10px] tracking-[0.14em] text-err">07</b>
       <h2 class="m-0 text-[16px] font-semibold uppercase tracking-[0.04em]">MAINTENANCE</h2>
     </div>
 
@@ -747,9 +833,9 @@ async function save() {
       </button>
     </div>
 
-    <!-- 07 DANGER ZONE -->
+    <!-- 08 DANGER ZONE -->
     <div class="mt-8 flex items-baseline gap-3 border-b border-white/8 pb-2.5" data-testid="section-danger-zone">
-      <b class="font-mono text-[10px] tracking-[0.14em] text-err">07</b>
+      <b class="font-mono text-[10px] tracking-[0.14em] text-err">08</b>
       <h2 class="m-0 text-[16px] font-semibold uppercase tracking-[0.04em] text-err">DANGER ZONE</h2>
     </div>
 

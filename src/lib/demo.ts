@@ -51,6 +51,7 @@ export interface Demo {
   profile: Profile | null;
   status: WorkerStatus;
   nextLogId: number;
+  lastVisitAt: string;
 }
 
 const defaultSettings = (): Settings => ({
@@ -79,6 +80,14 @@ const defaultSettings = (): Settings => ({
     stack_curve: 0.85,
     avoid_stacks: [],
     unleveled_mid: true,
+  },
+  notifications: {
+    enabled: false,
+    min_score: 7,
+    min_coverage_pct: 0,
+  },
+  system: {
+    autostart: true,
   },
   search: {
     enabled: true,
@@ -269,6 +278,7 @@ export function createDemo(): Demo {
       },
     ],
     nextLogId: 6,
+    lastVisitAt: iso(24 * 60),
     settings: defaultSettings(),
     profile: null,
     status: {
@@ -295,6 +305,10 @@ export function createDemo(): Demo {
 }
 
 // ------------------------------------------------------------------ consultas
+
+export function demoNewSince(demo: Demo, since: string): number {
+  return demo.jobs.filter((job) => job.first_seen_at > since).length;
+}
 
 export function demoStats(demo: Demo): Stats {
   const jobs = demo.jobs;
@@ -332,12 +346,16 @@ export function demoListJobs(demo: Demo, query: JobsQuery): Job[] {
   const days = query.days ?? 0;
   const remoteOnly = query.remote_only === true;
   const offset = query.offset ?? 0;
+  const minCoverage = query.min_coverage ?? 0;
+  const maxGaps = query.max_gaps ?? null;
   const cutoff = days > 0 ? Date.now() - days * 86_400_000 : null;
 
   const filtered = demo.jobs.filter((j) => {
     if (status !== 'all' && j.status !== status) return false;
     if (j.score < minScore) return false;
     if (remoteOnly && j.remote !== true) return false;
+    if (minCoverage > 0 && (j.match_data?.coverage ?? 0) < minCoverage) return false;
+    if (maxGaps !== null && (j.match_data?.gap_skills?.length ?? 99) > maxGaps) return false;
     if (sources.length && !sources.includes(j.source)) return false;
     if (cutoff !== null) {
       const date = new Date(j.posted_at ?? j.last_seen_at).getTime();
@@ -359,6 +377,13 @@ export function demoListJobs(demo: Demo, query: JobsQuery): Job[] {
       break;
     case 'score_asc':
       sorted.sort((a, b) => a.score - b.score || b.last_seen_at.localeCompare(a.last_seen_at));
+      break;
+    case 'coverage':
+      sorted.sort(
+        (a, b) =>
+          (b.match_data?.coverage ?? 0) - (a.match_data?.coverage ?? 0) ||
+          (a.match_data?.gap_skills?.length ?? 0) - (b.match_data?.gap_skills?.length ?? 0)
+      );
       break;
     default:
       sorted.sort((a, b) => b.score - a.score || b.last_seen_at.localeCompare(a.last_seen_at));
@@ -475,9 +500,11 @@ export function restoreDemo(demo: Demo) {
       settings?: Settings;
       profile?: Profile | null;
       statuses?: Record<string, { status: string; filter_reason: string | null }>;
+      lastVisitAt?: string;
     };
     if (saved.settings) demo.settings = saved.settings;
     if (saved.profile) demo.profile = saved.profile;
+    if (saved.lastVisitAt) demo.lastVisitAt = saved.lastVisitAt;
     if (saved.statuses) {
       for (const job of demo.jobs) {
         const entry = saved.statuses[job.id];
@@ -500,7 +527,12 @@ export function persistDemo(demo: Demo) {
     }
     globalThis.localStorage?.setItem(
       STORAGE_KEY,
-      JSON.stringify({ settings: demo.settings, profile: demo.profile, statuses })
+      JSON.stringify({
+        settings: demo.settings,
+        profile: demo.profile,
+        statuses,
+        lastVisitAt: demo.lastVisitAt,
+      })
     );
   } catch {
     /* ignore */

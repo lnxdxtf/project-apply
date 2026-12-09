@@ -64,15 +64,18 @@ cargo check
    anos de experiência, idiomas, e-mail, telefone e links. Também aceita texto colado.
 5. **Filtros configuráveis:** somente remoto, termos obrigatórios, termos bloqueados,
    localizações aceitas, cargos bloqueados e score mínimo.
-6. **Busca e filtros da lista:** status, score mínimo, fontes (Ashby/Greenhouse/RemoteOK),
-   data de publicação (24h/7d/30d), remote-only, keywords e ordenação por score ou mais recente.
-   Tudo isso é **visualização**: não altera o status salvo das vagas.
-   Os chips de keyword são as **3 primeiras skills do currículo**; `+ KEYWORD` adiciona mais.
+6. **Busca e filtros da lista:** status, score mínimo, gaps/cobertura, fontes
+   (Ashby/Greenhouse/RemoteOK), data de publicação (24h/7d/30d), remote-only, keywords e
+   ordenação por score, data ou cobertura. Tudo isso é **visualização**: não altera o status
+   salvo das vagas. Os chips de keyword são as **3 primeiras skills do currículo**;
+   `+ KEYWORD` adiciona mais.
 7. **UI:** lista de vagas com score, stacks detectadas, cobertura de skills na própria linha,
    status detalhado (not applied/applied/…), detalhamento do match com três blocos de skills
    (matched · gaps · outras skills do currículo), ações (abrir/favoritar/aplicado/dispensar),
    currículo, logs ao vivo e configurações em grid.
-8. **Janela própria:** `decorations: false` + titlebar do design (drag region, minimizar,
+8. **Bandeja:** X esconde a janela e mantém o worker rodando; menu da bandeja com Show, Run
+   worker now e Quit. Autostart opcional inicia escondido; single instance foca a janela atual.
+9. **Janela própria:** `decorations: false` + titlebar do design (drag region, minimizar,
    maximizar, fechar) — sem a barra nativa do Windows.
 
 ## Fontes (v1, tudo API pública, sem login)
@@ -129,8 +132,21 @@ O terminal agrupa as mensagens **por rodada do worker**:
 
 ## Danger zone
 
-Em **Settings → 07 DANGER ZONE**: apagar todas as vagas (exige digitar `DELETE`) e limpar o
+Em **Settings → 08 DANGER ZONE**: apagar todas as vagas (exige digitar `DELETE`) e limpar o
 histórico de logs. Perfil e configurações são preservados.
+
+## Bandeja, autostart e notificações
+
+- **X** esconde a janela; o worker continua rodando. Para encerrar, use **Quit** no menu da
+  bandeja (clique esquerdo mostra a janela; o menu tem `Show Project Apply`, `Run worker now` e
+  `Quit`).
+- **Single instance**: abrir o exe de novo foca a janela existente; não cria um segundo worker.
+- **Launch at login** (Settings → 06 BACKGROUND, default ligado): inicia direto na bandeja com
+  `--hidden`, sem abrir a janela.
+- **Desktop notifications**: quando um ciclo insere vaga acima do score/coverage mínimos, envia
+  uma notificação agregada (até 3 vagas). Só funciona com o app aberto/na bandeja.
+- **Novas desde a última visita**: banner `N NEW SINCE YOUR LAST VISIT` com `SHOW` (filtra a
+  lista) e `MARK SEEN` (zera o contador e grava a visita). O timestamp fica em `meta.last_visit_at`.
 
 Boards grandes (Greenhouse ~3,6 MB) fazem retry automático com backoff e timeout de 60s.
 
@@ -184,6 +200,8 @@ use as regras em Settings e salve — o app rescoreia e atualiza os cards.
 - Barra de 3px entre a lista e o rodapé mostra `carregadas / total`; quando acaba, vira
   `END OF LIST · N ROLES`.
 - Rodapé: `150 LOADED OF 510 · SORT: SCORE ↓`.
+- Filtros de visualização: status, score mínimo, **gaps ≤ N**, **cobertura ≥ X%**, data, fontes,
+  keywords, busca e remote-only. O sort inclui `COVERAGE ↓` (melhor stack primeiro).
 - A ordenação inclui `id` como desempate para a paginação não duplicar linhas com score igual.
 - Mudar filtro/busca/ordenação reseta para a primeira página e volta ao topo.
 

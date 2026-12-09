@@ -310,6 +310,7 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
 
     let mut per_label: BTreeMap<String, (u32, u32, u32)> = BTreeMap::new();
     let mut failed: u32 = 0;
+    let mut notifiable: Vec<Job> = Vec::new();
 
     for normalized in jobs {
         let label = normalized
@@ -324,6 +325,9 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
                 }
                 if outcome.inserted {
                     entry.0 += 1;
+                    if !outcome.filtered {
+                        notifiable.push(outcome.job);
+                    }
                 } else {
                     entry.1 += 1;
                 }
@@ -416,6 +420,8 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
         ),
         failure_text.as_deref(),
     );
+
+    send_notifications(app, db, &settings, &notifiable);
 
     let _ = app.emit("worker-run", &summary);
     let _ = app.emit("jobs-updated", ());
@@ -554,6 +560,7 @@ async fn run_discovery_inner(app: &AppHandle, state: &Arc<AppState>) -> AppResul
     };
 
     let client = sources::http_client()?;
+    let mut notifiable: Vec<Job> = Vec::new();
     match search::discover(&client, &settings.search).await {
         Ok(jobs) => {
             let found = jobs.len() as u32;
@@ -563,6 +570,9 @@ async fn run_discovery_inner(app: &AppHandle, state: &Arc<AppState>) -> AppResul
                     Ok(outcome) => {
                         if outcome.inserted {
                             summary.inserted += 1;
+                            if !outcome.filtered {
+                                notifiable.push(outcome.job);
+                            }
                         } else {
                             summary.updated += 1;
                         }
@@ -627,6 +637,8 @@ async fn run_discovery_inner(app: &AppHandle, state: &Arc<AppState>) -> AppResul
         ),
         None,
     );
+
+    send_notifications(app, db, &settings, &notifiable);
 
     let _ = app.emit("worker-run", &summary);
     let _ = app.emit("jobs-updated", ());
@@ -701,9 +713,73 @@ async fn fetch_source(
     }
 }
 
+fn send_notifications(
+    app: &AppHandle,
+    db: &Db,
+    settings: &crate::settings::Settings,
+    jobs: &[Job],
+) {
+    let config = &settings.notifications;
+    if !config.enabled || jobs.is_empty() {
+        return;
+    }
+    let min_coverage = (config.min_coverage_pct / 100.0).clamp(0.0, 1.0);
+    let mut hits: Vec<&Job> = jobs
+        .iter()
+        .filter(|job| {
+            job.score >= config.min_score
+                || (config.min_coverage_pct > 0.0
+                    && job
+                        .match_data
+                        .as_ref()
+                        .map(|data| data.coverage)
+                        .unwrap_or(0.0)
+                        >= min_coverage)
+        })
+        .collect();
+    if hits.is_empty() {
+        return;
+    }
+    hits.sort_by(|a, b| {
+        b.score
+            .partial_cmp(&a.score)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+
+    let total = hits.len();
+    let mut body = hits
+        .iter()
+        .take(3)
+        .map(|job| format!("{} · {} ({:.1})", job.company, job.title, job.score))
+        .collect::<Vec<_>>()
+        .join("\n");
+    if total > 3 {
+        body.push_str(&format!("\n+{} more", total - 3));
+    }
+
+    use tauri_plugin_notification::NotificationExt;
+    if let Err(err) = app
+        .notification()
+        .builder()
+        .title(format!("{total} new role(s) for you"))
+        .body(body)
+        .show()
+    {
+        log(
+            app,
+            db,
+            "warn",
+            "system",
+            format!("notification failed: {err}"),
+            None,
+        );
+    }
+}
+
 struct PersistOutcome {
     inserted: bool,
     filtered: bool,
+    job: Job,
 }
 
 fn persist_job(
@@ -749,7 +825,11 @@ fn persist_job(
     };
 
     let inserted = db.upsert_job(&job)?;
-    Ok(PersistOutcome { inserted, filtered })
+    Ok(PersistOutcome {
+        inserted,
+        filtered,
+        job,
+    })
 }
 
 pub fn spawn_scheduler(app: AppHandle, state: Arc<AppState>) {

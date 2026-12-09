@@ -150,12 +150,26 @@ export interface ScoringSettings {
   unleveled_mid: boolean;
 }
 
+export interface NotificationsSettings {
+  enabled: boolean;
+  min_score: number;
+  /** 0 disables the coverage gate; percentage 0..100. */
+  min_coverage_pct: number;
+}
+
+export interface SystemSettings {
+  /** Launch at login; starts hidden in the tray. */
+  autostart: boolean;
+}
+
 export interface Settings {
   sources: SourcesSettings;
   schedule: ScheduleSettings;
   filters: FilterSettings;
   search: SearchSettings;
   scoring: ScoringSettings;
+  notifications: NotificationsSettings;
+  system: SystemSettings;
 }
 
 export interface Profile {
@@ -184,4 +198,10 @@ export interface JobsQuery {
   remote_only?: boolean;
   /** Pagination offset for infinite scroll. */
   offset?: number;
+  /** Minimum stack coverage (0..1). */
+  min_coverage?: number;
+  /** Maximum number of missing role skills. */
+  max_gaps?: number;
+  /** Only jobs first seen after this RFC3339 timestamp. */
+  new_since?: string;
 }

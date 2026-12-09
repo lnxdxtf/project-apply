@@ -19,6 +19,7 @@ const sortOptions = [
   { value: 'score_asc', label: 'SCORE ↑' },
   { value: 'newest', label: 'NEWEST' },
   { value: 'oldest', label: 'OLDEST' },
+  { value: 'coverage', label: 'COVERAGE ↓' },
 ] as const;
 
 const datePresets = [
@@ -32,6 +33,8 @@ const searchTimer = ref<ReturnType<typeof setTimeout> | null>(null);
 const keywordInput = ref('');
 
 const minScore = computed(() => state.query.min_score ?? 0);
+const minCoverage = computed(() => state.query.min_coverage ?? 0);
+const maxGaps = computed(() => state.query.max_gaps ?? null);
 const activeSources = computed(() => state.query.sources ?? []);
 const allSources = computed(() => activeSources.value.length === 0);
 const remoteOnly = computed(() => state.query.remote_only ?? false);
@@ -134,6 +137,22 @@ async function setMinScore(value: number) {
 
 async function setDays(value: number | null) {
   state.query.days = value;
+  await refreshJobs();
+}
+
+async function setMaxGaps(event: Event) {
+  const raw = (event.target as HTMLInputElement).value.trim();
+  const value = raw ? Number.parseInt(raw, 10) : Number.NaN;
+  if (!Number.isFinite(value) || value < 0) delete state.query.max_gaps;
+  else state.query.max_gaps = value;
+  await refreshJobs();
+}
+
+async function setMinCoverage(event: Event) {
+  const raw = (event.target as HTMLInputElement).value.trim();
+  const pct = raw ? Number.parseFloat(raw) : 0;
+  if (!Number.isFinite(pct) || pct <= 0) delete state.query.min_coverage;
+  else state.query.min_coverage = Math.min(100, pct) / 100;
   await refreshJobs();
 }
 
@@ -243,6 +262,36 @@ async function toggleRemoteOnly() {
             @click="setMinScore(tick)"
           ></button>
         </span>
+      </div>
+
+      <span class="h-4 w-px bg-white/8" aria-hidden="true"></span>
+
+      <div class="flex items-center gap-2" data-testid="gap-filter">
+        <span class="dk-lbl" title="Hide jobs with more missing role skills">GAPS ≤</span>
+        <input
+          type="number"
+          min="0"
+          max="20"
+          class="w-[52px] border border-white/18 bg-transparent px-1.5 py-[3px] text-right font-mono text-[11px] outline-none focus:border-blue"
+          :value="maxGaps ?? ''"
+          data-testid="max-gaps-input"
+          @change="setMaxGaps"
+        />
+      </div>
+
+      <div class="flex items-center gap-2" data-testid="coverage-filter">
+        <span class="dk-lbl" title="Hide jobs below this stack coverage">COVERAGE ≥</span>
+        <input
+          type="number"
+          min="0"
+          max="100"
+          step="5"
+          class="w-[56px] border border-white/18 bg-transparent px-1.5 py-[3px] text-right font-mono text-[11px] outline-none focus:border-blue"
+          :value="minCoverage > 0 ? Math.round(minCoverage * 100) : ''"
+          data-testid="min-coverage-input"
+          @change="setMinCoverage"
+        />
+        <span class="font-mono text-[10px] text-dim">%</span>
       </div>
 
       <span class="h-4 w-px bg-white/8" aria-hidden="true"></span>

@@ -7,6 +7,7 @@ import { api, IS_TAURI } from './api';
 import {
   createDemo,
   demoListJobs,
+  demoNewSince,
   demoParseProfile,
   demoRunCycle,
   demoStats,
@@ -57,6 +58,8 @@ export const state = reactive({
     offset: 0,
   } as JobsQuery,
   viewCount: 0,
+  newSinceAt: null as string | null,
+  newSinceCount: 0,
   loadingMore: false,
   loadedAll: false,
   logLevel: 'all',
@@ -137,6 +140,47 @@ export async function refreshStats() {
   state.stats = IS_TAURI ? await api.getStats() : demoStats(demo);
 }
 
+/** Jobs first seen after the previous visit (global, ignores view filters). */
+export async function refreshNewSince() {
+  if (!state.newSinceAt) {
+    state.newSinceCount = 0;
+    return;
+  }
+  try {
+    state.newSinceCount = IS_TAURI
+      ? await api.countJobs({ new_since: state.newSinceAt })
+      : demoNewSince(demo, state.newSinceAt);
+  } catch {
+    state.newSinceCount = 0;
+  }
+}
+
+export async function markNewSinceSeen() {
+  const now = new Date().toISOString();
+  state.newSinceAt = now;
+  state.newSinceCount = 0;
+  const filtered = Boolean(state.query.new_since);
+  delete state.query.new_since;
+  if (!IS_TAURI) {
+    demo.lastVisitAt = now;
+    persistDemo(demo);
+    if (filtered) await refreshJobs();
+    return;
+  }
+  try {
+    await api.markVisitSeen();
+  } catch (err) {
+    notify('error', String(err));
+  }
+  if (filtered) await refreshJobs();
+}
+
+export async function toggleNewSince() {
+  if (state.query.new_since) delete state.query.new_since;
+  else if (state.newSinceAt) state.query.new_since = state.newSinceAt;
+  await refreshJobs();
+}
+
 export async function refreshStatus() {
   state.status = IS_TAURI ? await api.getStatus() : demoWorkerStatus(demo);
 }
@@ -160,6 +204,7 @@ export async function refreshAll() {
     refreshStatus(),
     refreshSettings(),
     refreshProfile(),
+    refreshNewSince(),
   ]);
 }
 
@@ -418,6 +463,7 @@ function pushLog(entry: LogEntry) {
 export async function init() {
   if (!IS_TAURI) {
     state.catalog = DEMO_CATALOG;
+    state.newSinceAt = demo.lastVisitAt;
     // Keep demo statuses consistent with the restored settings (e.g. remote-only default).
     applyDemoFilters();
     await refreshAll();
@@ -428,6 +474,7 @@ export async function init() {
   }
 
   try {
+    state.newSinceAt = await api.takeLastVisit();
     const [catalog] = await Promise.all([api.getSkillCatalog(), refreshAll(), refreshLogs()]);
     state.catalog = catalog;
   } catch (err) {
@@ -439,13 +486,16 @@ export async function init() {
   unlisteners.push(
     await listen<LogEntry>('worker-log', (event) => pushLog(event.payload)),
     await listen('jobs-updated', async () => {
-      await Promise.all([refreshJobs(), refreshStats()]);
+      await Promise.all([refreshJobs(), refreshStats(), refreshNewSince()]);
     }),
     await listen('worker-run', async () => {
-      await Promise.all([refreshStatus(), refreshStats(), refreshJobs()]);
+      await Promise.all([refreshStatus(), refreshStats(), refreshJobs(), refreshNewSince()]);
     }),
     await listen('worker-status', async () => {
       await refreshStatus();
+    }),
+    await listen('app-shown', async () => {
+      await Promise.all([refreshAll(), refreshLogs()]);
     }),
     await listen<Profile>('profile-updated', (event) => {
       state.profile = event.payload;

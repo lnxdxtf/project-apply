@@ -9,8 +9,11 @@ mod text;
 mod worker;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use tauri::Manager;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{Emitter, Manager, WindowEvent};
 
 use db::Db;
 use worker::WorkerManager;
@@ -20,9 +23,89 @@ pub struct AppState {
     pub worker: WorkerManager,
 }
 
+/// Set by the tray Quit item so the close-to-tray handler lets the app exit.
+static QUITTING: AtomicBool = AtomicBool::new(false);
+
+fn show_main(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+        let _ = app.emit("app-shown", ());
+    }
+}
+
+/// Keep the OS autostart entry in sync with the saved setting.
+pub fn sync_autostart(app: &tauri::AppHandle, enabled: bool) {
+    use tauri_plugin_autostart::ManagerExt;
+    let manager = app.autolaunch();
+    let result = if enabled {
+        manager.enable()
+    } else {
+        manager.disable()
+    };
+    if let Err(err) = result {
+        eprintln!("autostart: {err}");
+    }
+}
+
+fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let show = MenuItem::with_id(app, "show", "Show Project Apply", true, None::<&str>)?;
+    let run = MenuItem::with_id(app, "run", "Run worker now", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &run, &quit])?;
+
+    let mut builder = TrayIconBuilder::new()
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "show" => show_main(app),
+            "run" => {
+                let state = app.state::<Arc<AppState>>().inner().clone();
+                let handle = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = worker::run_cycle(handle, state, "tray".into()).await;
+                });
+            }
+            "quit" => {
+                QUITTING.store(true, Ordering::SeqCst);
+                app.exit(0);
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main(tray.app_handle());
+            }
+        });
+
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+    builder.build(app)?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            // A second launch focuses the running window (autostart duplicates
+            // arrive with --hidden and stay quiet).
+            if !args.iter().any(|arg| arg == "--hidden") {
+                show_main(app);
+            }
+        }))
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec!["--hidden"]),
+        ))
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
@@ -77,12 +160,32 @@ pub fn run() {
                 let settings = state.db.get_settings().unwrap_or_default();
                 let _ = commands::rescore_existing(&state.db, profile.as_ref(), &settings);
             }
+            let settings = state.db.get_settings().unwrap_or_default();
+            sync_autostart(app.handle(), settings.system.autostart);
+            build_tray(app.handle())?;
+            // Autostart passes --hidden: start in the tray without a window.
+            if !std::env::args().any(|arg| arg == "--hidden") {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show();
+                }
+            }
             worker::spawn_scheduler(app.handle().clone(), state);
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if !QUITTING.load(Ordering::SeqCst) {
+                    // X keeps the worker alive in the tray; Quit is in the tray menu.
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_jobs,
             commands::count_jobs,
+            commands::take_last_visit,
+            commands::mark_visit_seen,
             commands::get_job,
             commands::set_job_status,
             commands::get_stats,

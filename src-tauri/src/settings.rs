@@ -8,6 +8,8 @@ pub struct Settings {
     pub filters: Filters,
     pub search: Search,
     pub scoring: Scoring,
+    pub notifications: Notifications,
+    pub system: SystemSettings,
 }
 
 /// Boolean discovery through DuckDuckGo, restricted to ATS domains whose job
@@ -58,7 +60,42 @@ impl Default for Settings {
             filters: Filters::default(),
             search: Search::default(),
             scoring: Scoring::default(),
+            notifications: Notifications::default(),
+            system: SystemSettings::default(),
         }
+    }
+}
+
+/// Desktop notifications for new roles above a threshold.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Notifications {
+    pub enabled: bool,
+    pub min_score: f32,
+    /// 0 disables the coverage gate. Percentage (0..100).
+    pub min_coverage_pct: f32,
+}
+
+impl Default for Notifications {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            min_score: 7.0,
+            min_coverage_pct: 0.0,
+        }
+    }
+}
+
+/// OS-level behaviour: launch at login (starts hidden in the tray).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SystemSettings {
+    pub autostart: bool,
+}
+
+impl Default for SystemSettings {
+    fn default() -> Self {
+        Self { autostart: true }
     }
 }
 

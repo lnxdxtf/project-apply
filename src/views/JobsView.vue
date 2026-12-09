@@ -4,7 +4,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import FilterBar from '../components/FilterBar.vue';
 import JobRow from '../components/JobRow.vue';
 import StatsStrip from '../components/StatsStrip.vue';
-import { fmtNumber, loadMoreJobs, runCycleNow, setView, state, timeAgo } from '../lib/store';
+import { fmtNumber, loadMoreJobs, markNewSinceSeen, runCycleNow, setView, state, timeAgo, toggleNewSince } from '../lib/store';
 
 const jobs = computed(() => state.jobs);
 const stats = computed(() => state.stats);
@@ -18,6 +18,7 @@ const sortLabel = computed(
       score_asc: 'SCORE ↑',
       newest: 'NEWEST',
       oldest: 'OLDEST',
+      coverage: 'COVERAGE ↓',
     })[state.query.sort ?? 'score_desc'] ?? 'SCORE ↓'
 );
 
@@ -93,6 +94,25 @@ watch(
     <StatsStrip />
 
     <FilterBar />
+
+    <div
+      v-if="state.newSinceCount"
+      class="mt-3 flex flex-wrap items-center justify-between gap-3 border border-lime/25 px-4 py-2"
+      data-testid="new-since-banner"
+    >
+      <span class="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.1em] text-lime">
+        <span class="pulse-dot" aria-hidden="true"></span>
+        {{ fmtNumber(state.newSinceCount) }} NEW SINCE YOUR LAST VISIT
+      </span>
+      <span class="flex gap-2">
+        <button type="button" class="dk-btn" data-testid="new-since-toggle" @click="toggleNewSince">
+          {{ state.query.new_since ? 'CLEAR' : 'SHOW' }}
+        </button>
+        <button type="button" class="dk-btn" data-testid="new-since-seen" @click="markNewSinceSeen">
+          MARK SEEN
+        </button>
+      </span>
+    </div>
 
     <div
       v-if="!hasProfile"

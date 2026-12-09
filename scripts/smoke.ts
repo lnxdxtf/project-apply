@@ -117,6 +117,16 @@ try {
   const avg = (await cdp.text(byTestId('avg-score'))) ?? '';
   check('avg score is shown', /\d\.\d/.test(avg), avg.replace(/\s+/g, ' ').trim());
 
+  const newBanner = ((await cdp.text(byTestId('new-since-banner'))) ?? '').replace(/\s+/g, ' ').trim();
+  check(
+    'new since banner renders',
+    (await cdp.count(byTestId('new-since-banner'))) === 1 && newBanner.includes('4 NEW SINCE'),
+    newBanner
+  );
+  await cdp.click(byTestId('new-since-seen'));
+  await Bun.sleep(600);
+  check('mark seen clears the new since banner', (await cdp.count(byTestId('new-since-banner'))) === 0);
+
   await cdp.click(byTestId('min-score-tick-8'));
   await Bun.sleep(500);
   const minScore = (await cdp.text(byTestId('min-score-value')))?.trim();
@@ -351,6 +361,30 @@ try {
   ).trim();
   check('status shows only the label', newStatus === 'NOT APPLIED', newStatus);
 
+  const setFilter = async (testid: string, value: string) => {
+    await cdp.eval(
+      `(() => { const el = document.querySelector('[data-testid="${testid}"]'); if (!el) return; el.value = ${JSON.stringify(
+        value
+      )}; el.dispatchEvent(new Event('change', { bubbles: true })); })()`
+    );
+    await Bun.sleep(600);
+  };
+  await setFilter('max-gaps-input', '1');
+  const gapRows = await cdp.count('[data-testid^="job-row-"]');
+  check('max gaps filters the list', gapRows === 2, `${gapRows} rows`);
+  await setFilter('min-coverage-input', '70');
+  const coverageRows = await cdp.count('[data-testid^="job-row-"]');
+  check('coverage filter narrows the list', coverageRows === 1, `${coverageRows} rows`);
+  await setFilter('min-coverage-input', '');
+  await setFilter('max-gaps-input', '');
+  check('gap/coverage filters reset', (await cdp.count('[data-testid^="job-row-"]')) === 4);
+  await cdp.click(byTestId('sort-coverage'));
+  await Bun.sleep(500);
+  const coverageFirst = (await cdp.text('[data-testid^="job-row-"] [data-testid="job-score"]'))?.trim();
+  check('coverage sort puts the best stack first', coverageFirst === '8.4', `first=${coverageFirst}`);
+  await cdp.click(byTestId('sort-score_desc'));
+  await Bun.sleep(400);
+
   await cdp.eval(
     `document.querySelector('[data-testid="job-row-demo-gitlab-backend"] summary')?.click()`
   );
@@ -408,6 +442,21 @@ try {
   await cdp.waitForSelector(byTestId('view-settings'));
   check('settings view mounts', (await cdp.count(byTestId('view-settings'))) === 1);
   check('scoring section renders', (await cdp.count(byTestId('section-scoring'))) === 1);
+  check('background section renders', (await cdp.count(byTestId('section-background'))) === 1);
+  check(
+    'autostart defaults on',
+    (await cdp.eval<string>(
+      `document.querySelector('[data-testid="autostart-toggle"]').getAttribute('aria-pressed')`
+    )) === 'true'
+  );
+  check(
+    'notifications default off',
+    (await cdp.eval<string>(
+      `document.querySelector('[data-testid="notifications-toggle"]').getAttribute('aria-pressed')`
+    )) === 'false'
+  );
+  await cdp.click(byTestId('notifications-toggle'));
+  await Bun.sleep(150);
   const roleWeight = await cdp.eval<string>(
     `document.querySelector('[data-testid="weight-role"]').value`
   );
@@ -462,6 +511,12 @@ try {
     'scoring settings survive reload',
     strict === 'true' && (await cdp.count(byTestId('avoid-stack-PHP'))) === 1,
     `strict=${strict}`
+  );
+  check(
+    'background settings survive reload',
+    (await cdp.eval<string>(
+      `document.querySelector('[data-testid="notifications-toggle"]').getAttribute('aria-pressed')`
+    )) === 'true'
   );
 
   // ------------------------------------------------------------------ logs

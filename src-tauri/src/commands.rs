@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use chrono::Utc;
 use tauri::{AppHandle, Emitter, State};
 
 use crate::AppState;
@@ -26,6 +27,20 @@ pub async fn count_jobs(
     query: Option<JobsQuery>,
 ) -> AppResult<i64> {
     state.db.count_jobs(&query.unwrap_or_default())
+}
+
+#[tauri::command]
+pub async fn take_last_visit(state: State<'_, Arc<AppState>>) -> AppResult<Option<String>> {
+    let previous = state.db.get_meta("last_visit_at")?;
+    state
+        .db
+        .set_meta("last_visit_at", &Utc::now().to_rfc3339())?;
+    Ok(previous)
+}
+
+#[tauri::command]
+pub async fn mark_visit_seen(state: State<'_, Arc<AppState>>) -> AppResult<()> {
+    state.db.set_meta("last_visit_at", &Utc::now().to_rfc3339())
 }
 
 #[tauri::command]
@@ -65,6 +80,7 @@ pub async fn update_settings(
     settings: Settings,
 ) -> AppResult<Settings> {
     state.db.save_settings(&settings)?;
+    crate::sync_autostart(&app, settings.system.autostart);
     let profile = state.db.get_profile()?;
     let changed = rescore_existing(&state.db, profile.as_ref(), &settings)?;
     worker::log(

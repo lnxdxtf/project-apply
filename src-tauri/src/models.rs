@@ -125,6 +125,12 @@ pub struct JobsQuery {
     pub remote_only: Option<bool>,
     /// Pagination offset for infinite scroll.
     pub offset: Option<u32>,
+    /// Minimum stack coverage (0..1).
+    pub min_coverage: Option<f32>,
+    /// Maximum number of missing role skills.
+    pub max_gaps: Option<i64>,
+    /// Only jobs first seen after this RFC3339 timestamp.
+    pub new_since: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
