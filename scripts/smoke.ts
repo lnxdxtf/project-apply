@@ -289,6 +289,32 @@ try {
   check('profile save responds', ((await cdp.text(byTestId('toast'))) ?? '').toLowerCase().includes('profile'));
   await cdp.screenshot(`${SHOTS}\\02-profile-1440.png`);
 
+  // skills sidebar: matched / gaps / other, now that a resume exists
+  await cdp.click(byTestId('nav-jobs'));
+  await cdp.waitForSelector(byTestId('view-jobs'));
+  await cdp.click(byTestId('filter-all'));
+  await Bun.sleep(400);
+  await cdp.eval(
+    `document.querySelector('[data-testid="job-row-demo-gitlab-backend"] summary')?.click()`
+  );
+  await Bun.sleep(500);
+  const gitlabRow = '[data-testid="job-row-demo-gitlab-backend"]';
+  check(
+    'skill gaps render',
+    (await cdp.count(`${gitlabRow} [data-testid="skills-gaps"]`)) === 1
+  );
+  const gapText = ((await cdp.text(`${gitlabRow} [data-testid="skills-gaps"]`)) ?? '').toUpperCase();
+  check('gap chips list role tech', gapText.includes('POSTGRESQL'), gapText.replace(/\s+/g, ' ').trim());
+  check(
+    'matched skills render',
+    (await cdp.count(`${gitlabRow} [data-testid="skills-matched"]`)) === 1
+  );
+  check(
+    'other skills render',
+    (await cdp.count(`${gitlabRow} [data-testid="skills-other"]`)) === 1
+  );
+  await cdp.screenshot(`${SHOTS}\\02b-skills-sidebar.png`);
+
   // ------------------------------------------------------------- settings
   await cdp.click(byTestId('nav-settings'));
   await cdp.waitForSelector(byTestId('view-settings'));

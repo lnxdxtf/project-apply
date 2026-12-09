@@ -67,8 +67,8 @@ cargo check
 6. **Busca e filtros da lista:** status, score mínimo, fontes (Ashby/Greenhouse/RemoteOK),
    data de publicação (24h/7d/30d), keywords (add/remove) e ordenação por score ou mais recente.
 7. **UI:** lista de vagas com score, stacks detectadas, status detalhado (not applied/applied/…),
-   detalhamento do match, ações (abrir/favoritar/aplicado/dispensar), currículo, logs ao vivo
-   e configurações em grid.
+   detalhamento do match com três blocos de skills (matched · gaps · outras skills do currículo),
+   ações (abrir/favoritar/aplicado/dispensar), currículo, logs ao vivo e configurações em grid.
 8. **Janela própria:** `decorations: false` + titlebar do design (drag region, minimizar,
    maximizar, fechar) — sem a barra nativa do Windows.
 

@@ -1,6 +1,7 @@
-<script setup lang="ts">
-import { computed } from 'vue';
+﻿<script setup lang="ts">
+import { computed, ref } from 'vue';
 
+import { clip, roleSkills } from '../lib/skills';
 import { openJob, scoreBand, setView, state, timeAgo, updateJobStatus } from '../lib/store';
 import type { Job } from '../lib/types';
 import MatchBreakdown from './MatchBreakdown.vue';
@@ -47,6 +48,28 @@ const stackTags = computed(() => {
   return found;
 });
 
+const SKILL_LIMITS = { matched: 12, gaps: 10, other: 8 } as const;
+
+/** The detail sidebar is only computed after the row is opened. */
+const opened = ref(false);
+
+function onToggle(event: Event) {
+  opened.value = (event.target as HTMLDetailsElement).open;
+}
+
+const roleSplit = computed(() => {
+  const profile = state.profile;
+  if (!opened.value || !profile) return { matched: [] as string[], gaps: [] as string[] };
+  return roleSkills(props.job, state.catalog, profile.skills);
+});
+
+const matchedSkills = computed(() => props.job.match_data?.matched_skills ?? []);
+const gapSkills = computed(() => roleSplit.value.gaps);
+const otherSkills = computed(() => props.job.match_data?.missing_skills ?? []);
+const matchedView = computed(() => clip(matchedSkills.value, SKILL_LIMITS.matched));
+const gapView = computed(() => clip(gapSkills.value, SKILL_LIMITS.gaps));
+const otherView = computed(() => clip(otherSkills.value, SKILL_LIMITS.other));
+
 const statusDetail = computed(() => {
   switch (props.job.status) {
     case 'applied':
@@ -85,6 +108,7 @@ function restore() {
     class="group border-b border-white/8 open:shadow-[inset_2px_0_0_var(--color-lime)]"
     name="jobs"
     :data-testid="`job-row-${job.id}`"
+    @toggle="onToggle"
   >
     <summary class="dk-sum max-[900px]:grid-cols-[48px_minmax(0,1fr)_14px] max-[900px]:gap-3">
       <span :class="['dk-score', scoreClass]" data-testid="job-score">{{
@@ -167,27 +191,45 @@ function restore() {
             <MatchBreakdown :match="job.match_data" />
           </div>
 
-          <template v-if="job.match_data.matched_skills.length">
-            <div class="dk-lbl mt-[18px]">MATCHED</div>
-            <div class="mt-2 flex flex-wrap gap-1.5">
+          <template v-if="matchedSkills.length">
+            <div class="dk-lbl mt-[18px]">MATCHED · {{ matchedSkills.length }}</div>
+            <p class="mt-1 font-mono text-[9px] uppercase tracking-[0.06em] text-dim">
+              IN THE POSTING AND ON YOUR CV
+            </p>
+            <div class="mt-2 flex flex-wrap gap-1.5" data-testid="skills-matched">
               <span
-                v-for="skill in job.match_data.matched_skills"
+                v-for="skill in matchedView.shown"
                 :key="skill"
                 class="dk-chip dk-chip-lime"
                 >{{ skill }}</span
               >
+              <span v-if="matchedView.hidden" class="dk-chip text-dim"
+                >+{{ matchedView.hidden }} MORE</span
+              >
             </div>
           </template>
 
-          <template v-if="job.match_data.missing_skills.length">
-            <div class="dk-lbl mt-3">MISSING</div>
-            <div class="mt-2 flex flex-wrap gap-1.5">
-              <span
-                v-for="skill in job.match_data.missing_skills.slice(0, 10)"
-                :key="skill"
-                class="dk-chip"
-                >{{ skill }}</span
-              >
+          <template v-if="gapSkills.length">
+            <div class="dk-lbl mt-4">GAPS · {{ gapSkills.length }}</div>
+            <p class="mt-1 font-mono text-[9px] uppercase tracking-[0.06em] text-dim">
+              MENTIONED IN THE POSTING, NOT ON YOUR CV
+            </p>
+            <div class="mt-2 flex flex-wrap gap-1.5" data-testid="skills-gaps">
+              <span v-for="skill in gapView.shown" :key="skill" class="dk-chip">{{ skill }}</span>
+              <span v-if="gapView.hidden" class="dk-chip text-dim">+{{ gapView.hidden }} MORE</span>
+            </div>
+          </template>
+
+          <template v-if="otherSkills.length">
+            <div class="dk-lbl mt-4">YOUR OTHER SKILLS · {{ otherSkills.length }}</div>
+            <p class="mt-1 font-mono text-[9px] uppercase tracking-[0.06em] text-dim">
+              ON YOUR CV, NOT MENTIONED IN THE POSTING
+            </p>
+            <div class="mt-2 flex flex-wrap gap-1.5" data-testid="skills-other">
+              <span v-for="skill in otherView.shown" :key="skill" class="dk-chip text-dim">{{
+                skill
+              }}</span>
+              <span v-if="otherView.hidden" class="dk-chip text-dim">+{{ otherView.hidden }} MORE</span>
             </div>
           </template>
         </template>
