@@ -326,6 +326,13 @@ try {
       (await badgeText('demo-remoteok-pm')).includes('SCORE'),
     `${await badgeText('demo-ashby-staff-backend')} / ${await badgeText('demo-remoteok-pm')}`
   );
+  const filteredStatus = (
+    (await cdp.text('[data-testid="job-row-demo-ashby-staff-backend"] [data-testid="job-status-detail"]')) ?? ''
+  ).trim();
+  check('filtered rows keep the applied status', filteredStatus === 'NOT APPLIED', filteredStatus);
+  const barcodes = await cdp.count(byTestId('job-barcode'));
+  const rowCount = await cdp.count('[data-testid^="job-row-"]');
+  check('every row carries a barcode', barcodes === rowCount, `${barcodes} barcodes / ${rowCount} rows`);
   const newStatus = (
     (await cdp.text('[data-testid="job-row-demo-linear-fullstack"] [data-testid="job-status-detail"]')) ?? ''
   ).trim();

@@ -168,9 +168,10 @@ mostra essas vagas e o tooltip dela traz o breakdown por regra (location / remot
 title / score).
 
 O card **IN VIEW** mostra o total que casa com os filtros atuais (ex.: `200 OF 937`). Na linha, o
-status aparece curto (`NOT APPLIED`, `APPLIED`, `SHORTLISTED`, `DISMISSED`) e vagas
-`filtered_out` ganham um badge vermelho com a regra (`✕ LOCATION`, `✕ SCORE`, `✕ REMOTE`,
-`✕ KEYWORD`, `✕ TITLE`); o tooltip traz o motivo completo. A barra da
+status aparece curto (`NOT APPLIED`, `APPLIED`, `SHORTLISTED`, `DISMISSED`) em todas as vagas,
+inclusive nas filtradas. Vagas `filtered_out` ganham fundo vermelho a 50%, um chip neutro no canto
+inferior direito (`LOCATION`, `SCORE`, `REMOTE`, `KEYWORD`, `TITLE`) com o motivo completo no
+tooltip, e um código de barras determinístico ao lado. A barra da
 lista (`MIN SCORE · VIEW`, `REMOTE ONLY · VIEW`, status, data, fontes, keywords e busca) é só
 visualização: ela filtra a consulta e **não** reclassifica nada. Para mudar o que é descartado,
 use as regras em Settings e salve — o app rescoreia e atualiza os cards.

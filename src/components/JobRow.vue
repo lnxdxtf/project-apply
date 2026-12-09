@@ -3,13 +3,14 @@ import { computed } from 'vue';
 
 import { openJob, scoreBand, setView, state, timeAgo, updateJobStatus } from '../lib/store';
 import type { Job } from '../lib/types';
+import BarcodeMark from './BarcodeMark.vue';
 import MatchBreakdown from './MatchBreakdown.vue';
 
 const props = defineProps<{ job: Job }>();
 
 const band = computed(() => scoreBand(props.job.score));
 const scoreClass = computed(() => {
-  if (props.job.status === 'filtered_out') return 'text-err';
+  if (props.job.status === 'filtered_out') return 'text-paper';
   return {
     high: 'text-lime',
     mid: 'text-blue',
@@ -127,12 +128,12 @@ const statusLabel = computed(() => {
       return 'SHORTLISTED';
     case 'dismissed':
       return 'DISMISSED';
-    case 'filtered_out':
-      return 'FILTERED';
     default:
       return 'NOT APPLIED';
   }
 });
+
+const isFiltered = computed(() => props.job.status === 'filtered_out');
 
 /** Short label for the red filtered badge, one per rule that rejected the job. */
 const filterBadge = computed(() => {
@@ -154,7 +155,7 @@ const statusDetailClass = computed(() => {
     case 'shortlisted':
       return 'text-blue';
     case 'filtered_out':
-      return 'text-err';
+      return 'text-white/75';
     default:
       return 'text-dim';
   }
@@ -171,7 +172,10 @@ function restore() {
     name="jobs"
     :data-testid="`job-row-${job.id}`"
   >
-    <summary class="dk-sum max-[900px]:grid-cols-[48px_minmax(0,1fr)_14px] max-[900px]:gap-3">
+    <summary
+      class="dk-sum relative max-[900px]:grid-cols-[48px_minmax(0,1fr)_14px] max-[900px]:gap-3"
+      :class="{ 'bg-err/50': isFiltered }"
+    >
       <span :class="['dk-score', scoreClass]" data-testid="job-score">{{
         job.score.toFixed(1)
       }}</span>
@@ -180,9 +184,11 @@ function restore() {
         <b class="block text-[15px] font-semibold leading-tight tracking-[0.005em]">{{
           job.title
         }}</b>
-        <small class="mt-[5px] block truncate font-mono text-[10.5px] tracking-[0.03em] text-dim">{{
-          meta
-        }}</small>
+        <small
+          class="mt-[5px] block truncate font-mono text-[10.5px] tracking-[0.03em]"
+          :class="isFiltered ? 'text-white/60' : 'text-dim'"
+          >{{ meta }}</small
+        >
 
         <span class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <span v-if="stackTags.length" class="flex flex-wrap gap-1" data-testid="job-stacks">
@@ -223,18 +229,8 @@ function restore() {
         >{{ job.source }}</span
       >
 
-      <!-- Status on the right; filtered roles get a compact red badge. -->
-      <span v-if="job.status === 'filtered_out'" class="flex max-[900px]:hidden">
-        <span
-          class="dk-chip dk-chip-err px-1.5 py-[1px] text-[8.5px] tracking-[0.08em]"
-          :title="statusDetail"
-          data-testid="job-filter-badge"
-        >
-          ✕ {{ filterBadge }}
-        </span>
-      </span>
+      <!-- Status on the right; the filter badge lives in the bottom-right corner. -->
       <span
-        v-else
         class="truncate font-mono text-[9.5px] uppercase leading-[1.35] tracking-[0.06em] max-[900px]:hidden"
         :class="statusDetailClass"
         :title="statusDetail"
@@ -245,6 +241,20 @@ function restore() {
         timeAgo(job.posted_at ?? job.last_seen_at)
       }}</span>
       <span class="dk-chev" aria-hidden="true"></span>
+
+      <span
+        class="absolute bottom-1.5 right-3 flex items-center gap-2 max-[900px]:hidden"
+        data-testid="job-corner"
+      >
+        <BarcodeMark :seed="job.id" />
+        <span
+          v-if="isFiltered"
+          class="dk-chip border-white/18 bg-[#070708] px-1.5 py-[1px] text-[8.5px] tracking-[0.08em] text-muted"
+          :title="statusDetail"
+          data-testid="job-filter-badge"
+          >{{ filterBadge }}</span
+        >
+      </span>
     </summary>
 
     <div
