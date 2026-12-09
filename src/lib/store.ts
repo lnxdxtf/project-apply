@@ -387,16 +387,16 @@ function applyDemoFilters() {
   const remoteOnly = demo.settings.filters.remote_only;
   for (const job of demo.jobs) {
     if (job.status === 'applied' || job.status === 'dismissed' || job.status === 'shortlisted') continue;
+    const reasons: string[] = [];
     if (remoteOnly && job.remote !== true) {
-      job.status = 'filtered_out';
-      job.filter_reason = 'remote only';
-    } else if (job.score < min) {
-      job.status = 'filtered_out';
-      job.filter_reason = `score ${job.score.toFixed(1)} below minimum (${min.toFixed(1)})`;
-    } else {
-      job.status = 'new';
-      job.filter_reason = null;
+      reasons.push('remote only (on-site or hybrid role)');
     }
+    if (job.score < min) {
+      reasons.push(`score ${job.score.toFixed(1)} below minimum (${min.toFixed(1)})`);
+    }
+    job.status = reasons.length ? 'filtered_out' : 'new';
+    job.filter_reason = reasons[0] ?? null;
+    job.filter_reasons = reasons;
   }
 }
 

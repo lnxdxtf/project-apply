@@ -169,10 +169,10 @@ title / score).
 
 O card **IN VIEW** mostra o total que casa com os filtros atuais (ex.: `200 OF 937`). Na linha, o
 status aparece curto (`NOT APPLIED`, `APPLIED`, `SHORTLISTED`, `DISMISSED`) em todas as vagas,
-inclusive nas filtradas. Vagas `filtered_out` ganham fundo vermelho a 50% e um chip neutro
-transparente no canto inferior direito (`OUT-LOCATION`, `OUT-SCORE`, `OUT-REMOTE`,
-`OUT-KEYWORD`, `OUT-TITLE`, `OUT-OTHER`) com o motivo completo no tooltip; o código de barras
-determinístico fica sempre por último, à direita. A barra da
+inclusive nas filtradas. Vagas `filtered_out` ganham fundo vermelho a 50% e chips neutros
+transparentes no canto inferior direito, um por regra (`OUT-LOCATION`, `OUT-SCORE`, `OUT-REMOTE`,
+`OUT-KEYWORD`, `OUT-TITLE`, `OUT-OTHER`), lado a lado; acima de três aparece `+N`. O código de
+barras determinístico fica sempre por último, à direita. A barra da
 lista (`MIN SCORE · VIEW`, `REMOTE ONLY · VIEW`, status, data, fontes, keywords e busca) é só
 visualização: ela filtra a consulta e **não** reclassifica nada. Para mudar o que é descartado,
 use as regras em Settings e salve — o app rescoreia e atualiza os cards.

@@ -65,6 +65,9 @@ pub struct Job {
     pub match_data: Option<ScoreBreakdown>,
     pub status: String,
     pub filter_reason: Option<String>,
+    /// Every saved rule that rejected the job (first entry matches `filter_reason`).
+    #[serde(default)]
+    pub filter_reasons: Vec<String>,
     pub applied_at: Option<String>,
     pub notes: Option<String>,
 }

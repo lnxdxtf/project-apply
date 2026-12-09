@@ -276,16 +276,16 @@ pub(crate) fn rescore_existing(
             collected_from: None,
         };
         let breakdown = score_job(profile, &normalized, &settings.scoring);
-        let mut reason = apply_filters(&normalized, &settings.filters);
-        if reason.is_none() && breakdown.total < settings.filters.min_score {
-            reason = Some(format!(
+        let mut reasons = apply_filters(&normalized, &settings.filters);
+        if breakdown.total < settings.filters.min_score {
+            reasons.push(format!(
                 "score {:.1} below the configured minimum ({:.1})",
                 breakdown.total, settings.filters.min_score
             ));
         }
         let status = if matches!(job.status.as_str(), "applied" | "dismissed" | "shortlisted") {
             job.status
-        } else if reason.is_some() {
+        } else if !reasons.is_empty() {
             "filtered_out".to_string()
         } else {
             "new".to_string()
@@ -295,7 +295,8 @@ pub(crate) fn rescore_existing(
             score: breakdown.total,
             match_data: serde_json::to_string(&breakdown)?,
             status,
-            filter_reason: reason,
+            filter_reason: reasons.first().cloned(),
+            filter_reasons: reasons,
         });
     }
     db.apply_rescore(&rows)?;

@@ -40,6 +40,8 @@ export interface Job {
   match_data: ScoreBreakdown | null;
   status: JobStatus;
   filter_reason: string | null;
+  /** Every saved rule that rejected the job; first entry matches `filter_reason`. */
+  filter_reasons?: string[];
   applied_at: string | null;
   notes: string | null;
 }

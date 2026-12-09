@@ -11,7 +11,7 @@ use crate::settings::Settings;
 
 const JOB_COLUMNS: &str = "id, source, external_id, company, title, location, remote, salary, url, \
      description, posted_at, first_seen_at, last_seen_at, score, match_data, status, \
-     filter_reason, applied_at, notes";
+     filter_reason, applied_at, notes, filter_reasons";
 
 pub struct Db {
     conn: Mutex<Connection>,
@@ -25,6 +25,7 @@ pub struct RescoreRow {
     pub match_data: String,
     pub status: String,
     pub filter_reason: Option<String>,
+    pub filter_reasons: Vec<String>,
 }
 
 impl Db {
@@ -86,6 +87,7 @@ impl Db {
                 match_data    TEXT,
                 status        TEXT NOT NULL DEFAULT 'new',
                 filter_reason TEXT,
+                filter_reasons TEXT,
                 applied_at    TEXT,
                 notes         TEXT
             );
@@ -117,6 +119,20 @@ impl Db {
         )?;
         drop(conn);
         self.ensure_log_columns()?;
+        self.ensure_job_columns()?;
+        Ok(())
+    }
+
+    /// Jobs gained a multi-reason filter field after the first release.
+    fn ensure_job_columns(&self) -> AppResult<()> {
+        let conn = self.lock()?;
+        let existing: Vec<String> = conn
+            .prepare("PRAGMA table_info(jobs)")?
+            .query_map([], |row| row.get::<_, String>(1))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        if !existing.iter().any(|column| column == "filter_reasons") {
+            conn.execute("ALTER TABLE jobs ADD COLUMN filter_reasons TEXT", [])?;
+        }
         Ok(())
     }
 
@@ -242,8 +258,9 @@ impl Db {
                     company = ?2, title = ?3, location = ?4, remote = ?5, salary = ?6,
                     url = ?7, description = ?8, posted_at = ?9, last_seen_at = ?10,
                     score = ?11, match_data = ?12, filter_reason = ?13,
+                    filter_reasons = ?14,
                     status = CASE WHEN status IN ('applied','dismissed','shortlisted')
-                                  THEN status ELSE ?14 END
+                                  THEN status ELSE ?15 END
                  WHERE id = ?1",
                 params![
                     job.id,
@@ -262,6 +279,7 @@ impl Db {
                         .map(serde_json::to_string)
                         .transpose()?,
                     job.filter_reason,
+                    serde_json::to_string(&job.filter_reasons)?,
                     job.status,
                 ],
             )?;
@@ -270,8 +288,8 @@ impl Db {
             conn.execute(
                 "INSERT INTO jobs (id, source, external_id, company, title, location, remote,
                     salary, url, description, posted_at, first_seen_at, last_seen_at, score,
-                    match_data, status, filter_reason, applied_at, notes)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
+                    match_data, status, filter_reason, filter_reasons, applied_at, notes)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
                 params![
                     job.id,
                     job.source,
@@ -290,6 +308,7 @@ impl Db {
                     job.match_data.as_ref().map(serde_json::to_string).transpose()?,
                     job.status,
                     job.filter_reason,
+                    serde_json::to_string(&job.filter_reasons)?,
                     job.applied_at,
                     job.notes,
                 ],
@@ -425,7 +444,8 @@ impl Db {
         let tx = conn.transaction()?;
         {
             let mut stmt = tx.prepare(
-                "UPDATE jobs SET score = ?2, match_data = ?3, status = ?4, filter_reason = ?5
+                "UPDATE jobs SET score = ?2, match_data = ?3, status = ?4, filter_reason = ?5,
+                    filter_reasons = ?6
                  WHERE id = ?1",
             )?;
             for row in rows {
@@ -434,7 +454,8 @@ impl Db {
                     row.score,
                     row.match_data,
                     row.status,
-                    row.filter_reason
+                    row.filter_reason,
+                    serde_json::to_string(&row.filter_reasons)?
                 ])?;
             }
         }
@@ -709,6 +730,7 @@ impl Db {
 
 fn row_to_job(r: &Row<'_>) -> rusqlite::Result<Job> {
     let match_data: Option<String> = r.get(14)?;
+    let filter_reasons: Option<String> = r.get(19)?;
     Ok(Job {
         id: r.get(0)?,
         source: r.get(1)?,
@@ -727,6 +749,9 @@ fn row_to_job(r: &Row<'_>) -> rusqlite::Result<Job> {
         match_data: match_data.and_then(|m| serde_json::from_str(&m).ok()),
         status: r.get(15)?,
         filter_reason: r.get(16)?,
+        filter_reasons: filter_reasons
+            .and_then(|value| serde_json::from_str::<Vec<String>>(&value).ok())
+            .unwrap_or_default(),
         applied_at: r.get(17)?,
         notes: r.get(18)?,
     })
@@ -843,6 +868,7 @@ mod tests {
             match_data: None,
             status: "new".into(),
             filter_reason: None,
+            filter_reasons: Vec::new(),
             applied_at: None,
             notes: None,
         }

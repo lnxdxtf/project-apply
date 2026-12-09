@@ -209,7 +209,7 @@ try {
   await cdp.click(byTestId('sort-oldest'));
   await Bun.sleep(500);
   const oldestScore = (await cdp.text('[data-testid^="job-row-"] [data-testid="job-score"]'))?.trim();
-  check('sort by oldest works', oldestScore === '5.5', `first score=${oldestScore}`);
+  check('sort by oldest works', oldestScore === '4.5', `first score=${oldestScore}`);
 
   await cdp.click(byTestId('sort-score_asc'));
   await Bun.sleep(500);
@@ -316,15 +316,18 @@ try {
       (await cdp.count(byTestId('keyword-chip-tauri'))) === 0
   );
 
-  const badgeText = async (id: string) =>
-    ((await cdp.text(`[data-testid="job-row-${id}"] [data-testid="job-filter-badge"]`)) ?? '')
-      .replace(/\s+/g, ' ')
-      .trim();
+  const badgeTexts = async (id: string) =>
+    cdp.eval<string[]>(
+      `[...document.querySelectorAll('[data-testid="job-row-${id}"] [data-testid="job-filter-badge"]')].map((el) => el.textContent.trim())`
+    );
+  const ashbyBadges = await badgeTexts('demo-ashby-staff-backend');
+  const pmBadges = await badgeTexts('demo-remoteok-pm');
   check(
-    'filter badge shows the rule variant',
-    (await badgeText('demo-ashby-staff-backend')).includes('OUT-REMOTE') &&
-      (await badgeText('demo-remoteok-pm')).includes('OUT-SCORE'),
-    `${await badgeText('demo-ashby-staff-backend')} / ${await badgeText('demo-remoteok-pm')}`
+    'filter badges show every rule',
+    ashbyBadges.includes('OUT-REMOTE') &&
+      ashbyBadges.includes('OUT-SCORE') &&
+      pmBadges.includes('OUT-SCORE'),
+    `${ashbyBadges.join('+')} / ${pmBadges.join('+')}`
   );
   check(
     'barcode is the last corner element',

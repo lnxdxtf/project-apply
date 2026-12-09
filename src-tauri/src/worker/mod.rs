@@ -713,19 +713,16 @@ fn persist_job(
     settings: &crate::settings::Settings,
 ) -> AppResult<PersistOutcome> {
     let breakdown = score_job(profile, &normalized, &settings.scoring);
-    let mut reason = apply_filters(&normalized, &settings.filters);
-    if reason.is_none() && breakdown.total < settings.filters.min_score {
-        reason = Some(format!(
+    let mut reasons = apply_filters(&normalized, &settings.filters);
+    if breakdown.total < settings.filters.min_score {
+        reasons.push(format!(
             "score {:.1} below the configured minimum ({:.1})",
             breakdown.total, settings.filters.min_score
         ));
     }
-    let status = if reason.is_some() {
-        "filtered_out"
-    } else {
-        "new"
-    };
-    let filtered = reason.is_some();
+    let filtered = !reasons.is_empty();
+    let status = if filtered { "filtered_out" } else { "new" };
+    let filter_reason = reasons.first().cloned();
 
     let now = Utc::now().to_rfc3339();
     let job = Job {
@@ -745,7 +742,8 @@ fn persist_job(
         score: breakdown.total,
         match_data: Some(breakdown),
         status: status.to_string(),
-        filter_reason: reason,
+        filter_reason,
+        filter_reasons: reasons,
         applied_at: None,
         notes: None,
     };

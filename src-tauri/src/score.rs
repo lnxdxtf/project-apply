@@ -29,15 +29,17 @@ pub fn is_remote(job: &NormalizedJob) -> bool {
     .any(|needle| contains_phrase(&haystack, needle))
 }
 
-/// Returns a human readable reason when the job should be filtered out.
-pub fn apply_filters(job: &NormalizedJob, filters: &Filters) -> Option<String> {
+/// Every saved rule that rejects the job, in evaluation order.
+pub fn apply_filters(job: &NormalizedJob, filters: &Filters) -> Vec<String> {
+    let mut reasons: Vec<String> = Vec::new();
+
     if filters.remote_only && !is_remote(job) {
-        return Some("remote only (on-site or hybrid role)".into());
+        reasons.push("remote only (on-site or hybrid role)".into());
     }
 
     for blocked in &filters.title_blocked {
         if contains_phrase(&job.title, blocked) {
-            return Some(format!("blocked title: {blocked}"));
+            reasons.push(format!("blocked title: {blocked}"));
         }
     }
 
@@ -45,7 +47,7 @@ pub fn apply_filters(job: &NormalizedJob, filters: &Filters) -> Option<String> {
     let body = truncate(&description, 20_000);
     for blocked in &filters.keywords_blocked {
         if contains_phrase(&body, blocked) || contains_phrase(&job.title, blocked) {
-            return Some(format!("blocked keyword: {blocked}"));
+            reasons.push(format!("blocked keyword: {blocked}"));
         }
     }
 
@@ -55,7 +57,7 @@ pub fn apply_filters(job: &NormalizedJob, filters: &Filters) -> Option<String> {
             .iter()
             .any(|kw| contains_phrase(&body, kw) || contains_phrase(&job.title, kw))
     {
-        return Some(format!(
+        reasons.push(format!(
             "missing a required keyword: {}",
             filters.keywords_required.join(", ")
         ));
@@ -72,11 +74,11 @@ pub fn apply_filters(job: &NormalizedJob, filters: &Filters) -> Option<String> {
             .iter()
             .any(|loc| contains_phrase(&location, loc) || contains_phrase(&job.title, loc))
         {
-            return Some(format!("location not in the allowed list ({location})"));
+            reasons.push(format!("location not in the allowed list ({location})"));
         }
     }
 
-    None
+    reasons
 }
 
 // ------------------------------------------------------------------- cargos
@@ -990,6 +992,6 @@ mod tests {
             remote_only: true,
             ..Default::default()
         };
-        assert!(apply_filters(&j, &filters).is_some());
+        assert!(!apply_filters(&j, &filters).is_empty());
     }
 }

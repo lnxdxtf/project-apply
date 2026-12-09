@@ -135,18 +135,62 @@ const statusLabel = computed(() => {
 
 const isFiltered = computed(() => props.job.status === 'filtered_out');
 
-/** Short label for the neutral badge, one per rule that rejected the job. */
-const filterBadge = computed(() => {
-  const reason = (props.job.filter_reason ?? '').toLowerCase();
-  if (reason.startsWith('location not in')) return 'OUT-LOCATION';
-  if (reason.startsWith('score ')) return 'OUT-SCORE';
-  if (reason.startsWith('remote only')) return 'OUT-REMOTE';
-  if (reason.startsWith('blocked title')) return 'OUT-TITLE';
-  if (reason.startsWith('blocked keyword') || reason.startsWith('missing a required keyword')) {
+interface FilterBadge {
+  label: string;
+  reason: string;
+}
+
+const FILTER_BADGE_ORDER = [
+  'OUT-LOCATION',
+  'OUT-SCORE',
+  'OUT-REMOTE',
+  'OUT-KEYWORD',
+  'OUT-TITLE',
+  'OUT-OTHER',
+] as const;
+
+function filterLabel(reason: string): string {
+  const lower = reason.toLowerCase();
+  if (lower.startsWith('location not in')) return 'OUT-LOCATION';
+  if (lower.startsWith('score ')) return 'OUT-SCORE';
+  if (lower.startsWith('remote only')) return 'OUT-REMOTE';
+  if (lower.startsWith('blocked title')) return 'OUT-TITLE';
+  if (lower.startsWith('blocked keyword') || lower.startsWith('missing a required keyword')) {
     return 'OUT-KEYWORD';
   }
   return 'OUT-OTHER';
+}
+
+/** One badge per rule, deduped and ordered; the corner shows up to three. */
+const filterBadges = computed<FilterBadge[]>(() => {
+  const reasons = props.job.filter_reasons?.length
+    ? props.job.filter_reasons
+    : props.job.filter_reason
+      ? [props.job.filter_reason]
+      : [];
+  const seen = new Set<string>();
+  const badges: FilterBadge[] = [];
+  for (const reason of reasons) {
+    const label = filterLabel(reason);
+    if (seen.has(label)) continue;
+    seen.add(label);
+    badges.push({ label, reason });
+  }
+  const order = new Map<string, number>(
+    FILTER_BADGE_ORDER.map((label, index) => [label, index])
+  );
+  badges.sort((a, b) => (order.get(a.label) ?? 99) - (order.get(b.label) ?? 99));
+  return badges;
 });
+
+const visibleBadges = computed(() => filterBadges.value.slice(0, 3));
+const hiddenBadges = computed(() => Math.max(0, filterBadges.value.length - 3));
+const hiddenBadgeTitle = computed(() =>
+  filterBadges.value
+    .slice(3)
+    .map((badge) => `FILTERED: ${badge.reason}`)
+    .join(' · ')
+);
 
 const statusDetailClass = computed(() => {
   switch (props.job.status) {
@@ -247,11 +291,19 @@ function restore() {
         data-testid="job-corner"
       >
         <span
-          v-if="isFiltered"
+          v-for="badge in visibleBadges"
+          :key="badge.label"
           class="dk-chip border-white/25 px-1.5 py-[1px] text-[8.5px] tracking-[0.08em] text-paper/80"
-          :title="statusDetail"
+          :title="`FILTERED: ${badge.reason}`"
           data-testid="job-filter-badge"
-          >{{ filterBadge }}</span
+          >{{ badge.label }}</span
+        >
+        <span
+          v-if="hiddenBadges"
+          class="dk-chip border-white/25 px-1.5 py-[1px] text-[8.5px] tracking-[0.08em] text-paper/80"
+          :title="hiddenBadgeTitle"
+          data-testid="job-filter-overflow"
+          >+{{ hiddenBadges }}</span
         >
         <BarcodeMark :seed="job.id" />
       </span>
