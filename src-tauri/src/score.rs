@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 
 use crate::models::{NormalizedJob, ScoreBreakdown};
 use crate::profile::Profile;
-use crate::settings::Filters;
+use crate::settings::{Filters, Scoring};
 use crate::text::{contains_phrase, contains_phrase_in, truncate};
 
 pub fn is_remote(job: &NormalizedJob) -> bool {
@@ -83,6 +83,7 @@ pub fn apply_filters(job: &NormalizedJob, filters: &Filters) -> Option<String> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Family {
+    Presales,
     Engineering,
     Frontend,
     Backend,
@@ -143,12 +144,27 @@ impl Family {
             Family::Finance => "finance",
             Family::Legal => "legal",
             Family::Recruiting => "recruiting",
+            Family::Presales => "pre-sales",
         }
     }
 }
 
 /// Ordered: specific families are checked before the generic "engineer" bucket.
 const FAMILY_KEYWORDS: &[(&[&str], Family)] = &[
+    (
+        &[
+            "solutions architect",
+            "solution architect",
+            "solutions engineer",
+            "solution engineer",
+            "sales engineer",
+            "pre-sales",
+            "presales",
+            "technical account",
+            "customer engineer",
+        ],
+        Family::Presales,
+    ),
     (
         &["full stack", "fullstack", "full-stack"],
         Family::Fullstack,
@@ -627,7 +643,11 @@ fn usable_skills(profile: &Profile) -> Vec<String> {
         .collect()
 }
 
-pub fn score_job(profile: Option<&Profile>, job: &NormalizedJob) -> ScoreBreakdown {
+pub fn score_job(
+    profile: Option<&Profile>,
+    job: &NormalizedJob,
+    scoring: &Scoring,
+) -> ScoreBreakdown {
     let mut out = ScoreBreakdown::default();
     out.recency = recency_score(job.posted_at.as_deref());
     out.remote = if is_remote(job) { 1.0 } else { 0.35 };
@@ -661,21 +681,19 @@ pub fn score_job(profile: Option<&Profile>, job: &NormalizedJob) -> ScoreBreakdo
         }
     }
 
-    let lower_title = job.title.to_lowercase();
-    let title_hits = skills
+    let owned: HashSet<String> = profile
+        .skills
         .iter()
-        .filter(|skill| contains_phrase_in(&lower_title, skill))
-        .count();
-
-    let base = (matched.len() as f32 * 0.8).min(3.8);
-    let title_bonus = (title_hits as f32 * 0.2).min(0.4);
-    out.skills = (base + title_bonus).min(4.0);
+        .map(|skill| skill.trim().to_lowercase())
+        .filter(|skill| !skill.is_empty())
+        .collect();
 
     // Skills the posting asks for: catalog terms found in title/description
     // plus any profile skill that showed up (keeps custom skills visible).
-    let role_text = format!("{} {}", job.title, description);
-    let mut role_skills = crate::profile::role_skills(&role_text);
-    for skill in &matched {
+    // Titles also match catalog aliases ("Node" -> Node.js).
+    let title_skills = crate::profile::role_skills_aliased(&job.title);
+    let mut role_skills = crate::profile::role_skills(&format!("{} {}", job.title, description));
+    for skill in title_skills.iter().chain(matched.iter()) {
         if !role_skills
             .iter()
             .any(|known| known.eq_ignore_ascii_case(skill))
@@ -687,12 +705,54 @@ pub fn score_job(profile: Option<&Profile>, job: &NormalizedJob) -> ScoreBreakdo
     role_skills.dedup();
     role_skills.truncate(40);
 
-    let owned: HashSet<String> = profile
-        .skills
+    let title_set: HashSet<String> = title_skills
         .iter()
-        .map(|skill| skill.trim().to_lowercase())
-        .filter(|skill| !skill.is_empty())
+        .map(|skill| skill.to_lowercase())
         .collect();
+    let body_skills: Vec<&String> = role_skills
+        .iter()
+        .filter(|skill| !title_set.contains(&skill.to_lowercase()))
+        .collect();
+
+    let title_matched = title_skills
+        .iter()
+        .filter(|skill| owned.contains(&skill.to_lowercase()))
+        .count();
+    let body_matched = body_skills
+        .iter()
+        .filter(|skill| owned.contains(&skill.to_lowercase()))
+        .count();
+    let title_cov = if title_skills.is_empty() {
+        0.0
+    } else {
+        title_matched as f32 / title_skills.len() as f32
+    };
+    // Laplace smoothing: 1/1 is not 100% and "no stack recognized" lands at 50%.
+    let body_cov = (body_matched as f32 + 1.0) / (body_skills.len() as f32 + 2.0);
+    let mut stack = if title_skills.is_empty() {
+        body_cov.min(0.85)
+    } else {
+        0.6 * title_cov + 0.4 * body_cov
+    };
+
+    // Deal-breakers: an avoided stack that the CV does not have sinks the score.
+    if !scoring.avoid_stacks.is_empty() {
+        let avoided: HashSet<String> = scoring
+            .avoid_stacks
+            .iter()
+            .map(|skill| skill.trim().to_lowercase())
+            .filter(|skill| !skill.is_empty())
+            .collect();
+        let is_gap = |skill: &String| {
+            avoided.contains(&skill.to_lowercase()) && !owned.contains(&skill.to_lowercase())
+        };
+        if title_skills.iter().any(is_gap) {
+            stack = 0.0;
+        } else if role_skills.iter().any(is_gap) {
+            stack *= 0.7;
+        }
+    }
+
     let mut role_matched: Vec<String> = Vec::new();
     let mut gap_skills: Vec<String> = Vec::new();
     for skill in &role_skills {
@@ -722,8 +782,31 @@ pub fn score_job(profile: Option<&Profile>, job: &NormalizedJob) -> ScoreBreakdo
             2 => 0.4,
             _ => 0.0,
         },
+        (None, _) if scoring.unleveled_mid => 1.0,
         _ => 0.7,
     };
+
+    // fit = weighted alignment of role/seniority/remote/recency, 0..1.
+    let w_role = scoring.weight_role.max(0.0);
+    let w_seniority = scoring.weight_seniority.max(0.0);
+    let w_remote = scoring.weight_remote.max(0.0);
+    let w_recency = scoring.weight_recency.max(0.0);
+    let weight_sum = w_role + w_seniority + w_remote + w_recency;
+    let fit = if weight_sum <= 0.0 {
+        0.0
+    } else {
+        (w_role * (role / 2.5)
+            + w_seniority * (out.seniority / 1.5)
+            + w_remote * out.remote
+            + w_recency * out.recency)
+            / weight_sum
+    };
+
+    let curve = scoring.stack_curve.clamp(0.5, 1.2);
+    out.fit = fit.clamp(0.0, 1.0);
+    out.stack = stack.clamp(0.0, 1.0);
+    out.total = (10.0 * out.fit * out.stack.powf(curve)).clamp(0.0, 10.0);
+    out.total = (out.total * 10.0).round() / 10.0;
 
     if !role_matched.is_empty() {
         out.reasons.push(format!(
@@ -759,9 +842,6 @@ pub fn score_job(profile: Option<&Profile>, job: &NormalizedJob) -> ScoreBreakdo
     missing.sort();
     out.matched_skills = matched;
     out.missing_skills = missing.into_iter().take(15).collect();
-
-    let total = out.skills + out.title + out.seniority + out.remote + out.recency;
-    out.total = (total.clamp(0.0, 10.0) * 10.0).round() / 10.0;
     out
 }
 
@@ -800,27 +880,27 @@ mod tests {
 
     #[test]
     fn neutral_without_profile() {
-        let s = score_job(None, &job());
+        let s = score_job(None, &job(), &Scoring::default());
         assert_eq!(s.total, 5.0);
         assert!(s.no_profile);
     }
 
     #[test]
     fn strong_match_scores_high() {
-        let s = score_job(Some(&profile()), &job());
+        let s = score_job(Some(&profile()), &job(), &Scoring::default());
         assert!(s.total >= 8.5, "total={} {:?}", s.total, s);
     }
 
     #[test]
     fn role_skills_report_gaps_and_coverage() {
-        let full = score_job(Some(&profile()), &job());
+        let full = score_job(Some(&profile()), &job(), &Scoring::default());
         assert!(full.gap_skills.is_empty(), "{:?}", full.gap_skills);
         assert_eq!(full.coverage, 1.0);
         assert!(full.role_skills.contains(&"Rust".to_string()));
 
         let mut partial = profile();
         partial.skills = vec!["Vue".into(), "TypeScript".into()];
-        let s = score_job(Some(&partial), &job());
+        let s = score_job(Some(&partial), &job(), &Scoring::default());
         assert!(
             s.gap_skills.contains(&"Rust".to_string()),
             "{:?}",
@@ -830,11 +910,65 @@ mod tests {
     }
 
     #[test]
+    fn stack_coverage_drives_the_score() {
+        let mut j = job();
+        j.title = "Software Engineer".into();
+        j.description = Some(
+            "Rust TypeScript Vue Tauri Docker AWS GCP Azure Kubernetes Terraform Kafka Redis MySQL PostgreSQL MongoDB"
+                .into(),
+        );
+        let s = score_job(Some(&profile()), &j, &Scoring::default());
+        assert!(
+            s.total < 4.0,
+            "total={} stack={} fit={}",
+            s.total,
+            s.stack,
+            s.fit
+        );
+        assert!(s.coverage < 0.35, "coverage={}", s.coverage);
+    }
+
+    #[test]
+    fn wrong_stack_title_tanks_the_score() {
+        let mut j = job();
+        j.title = "PHP / Laravel Developer".into();
+        j.description = Some("PHP, Laravel, MySQL. Remote.".into());
+        let s = score_job(Some(&profile()), &j, &Scoring::default());
+        assert!(s.total < 3.0, "total={} stack={}", s.total, s.stack);
+    }
+
+    #[test]
+    fn avoid_list_zeroes_the_stack() {
+        let mut j = job();
+        j.title = "PHP / Laravel Developer".into();
+        j.description = Some("PHP, Laravel, MySQL. Remote.".into());
+        let mut scoring = Scoring::default();
+        scoring.avoid_stacks = vec!["PHP".into()];
+        let s = score_job(Some(&profile()), &j, &scoring);
+        assert_eq!(s.stack, 0.0);
+        assert_eq!(s.total, 0.0);
+    }
+
+    #[test]
+    fn unleveled_roles_can_stay_neutral() {
+        let mut j = job();
+        j.title = "Software Engineer".into();
+        let mut scoring = Scoring::default();
+        scoring.unleveled_mid = false;
+        let s = score_job(Some(&profile()), &j, &scoring);
+        assert!(
+            (s.seniority - 0.7).abs() < 0.01,
+            "seniority={}",
+            s.seniority
+        );
+    }
+
+    #[test]
     fn off_area_job_scores_low() {
         let mut j = job();
         j.title = "Account Executive, Mid-Market".into();
         j.description = Some("Sell our product. Quota carrying role.".into());
-        let s = score_job(Some(&profile()), &j);
+        let s = score_job(Some(&profile()), &j, &Scoring::default());
         assert!(s.total < 4.0, "total={} {:?}", s.total, s);
     }
 
@@ -842,7 +976,7 @@ mod tests {
     fn senior_slash_staff_accepts_senior() {
         let mut j = job();
         j.title = "Senior / Staff Fullstack Engineer".into();
-        let s = score_job(Some(&profile()), &j);
+        let s = score_job(Some(&profile()), &j, &Scoring::default());
         assert!(s.seniority >= 1.4, "seniority={} {:?}", s.seniority, s);
     }
 

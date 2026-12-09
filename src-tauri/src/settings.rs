@@ -7,6 +7,7 @@ pub struct Settings {
     pub schedule: Schedule,
     pub filters: Filters,
     pub search: Search,
+    pub scoring: Scoring,
 }
 
 /// Boolean discovery through DuckDuckGo, restricted to ATS domains whose job
@@ -56,6 +57,38 @@ impl Default for Settings {
             schedule: Schedule::default(),
             filters: Filters::default(),
             search: Search::default(),
+            scoring: Scoring::default(),
+        }
+    }
+}
+
+/// How the 0-10 match score is built: `10 × fit × stack^curve`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Scoring {
+    /// Relative weights of the fit components (normalised at scoring time).
+    pub weight_role: f32,
+    pub weight_seniority: f32,
+    pub weight_remote: f32,
+    pub weight_recency: f32,
+    /// Stack curve: 0.7 soft, 0.85 balanced, 1.0 strict.
+    pub stack_curve: f32,
+    /// Stacks that should sink a posting when the CV does not have them.
+    pub avoid_stacks: Vec<String>,
+    /// Treat titles without a level ("Software Engineer") as mid-level.
+    pub unleveled_mid: bool,
+}
+
+impl Default for Scoring {
+    fn default() -> Self {
+        Self {
+            weight_role: 2.5,
+            weight_seniority: 1.5,
+            weight_remote: 1.0,
+            weight_recency: 1.0,
+            stack_curve: 0.85,
+            avoid_stacks: Vec::new(),
+            unleveled_mid: true,
         }
     }
 }

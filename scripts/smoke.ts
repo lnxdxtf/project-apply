@@ -153,6 +153,12 @@ try {
     'match breakdown renders inside the open row',
     (await cdp.count('details[open] [data-testid="match-breakdown"]')) === 1
   );
+  const breakdown = ((await cdp.text('details[open] [data-testid="match-breakdown"]')) ?? '').toUpperCase();
+  check(
+    'breakdown shows stack and fit',
+    breakdown.includes('STACK') && breakdown.includes('FIT'),
+    breakdown.replace(/\s+/g, ' ').trim()
+  );
   check('stack tags render in rows', (await cdp.count(byTestId('job-stacks'))) > 0);
   check(
     'status detail renders in rows',
@@ -341,6 +347,27 @@ try {
   await cdp.click(byTestId('nav-settings'));
   await cdp.waitForSelector(byTestId('view-settings'));
   check('settings view mounts', (await cdp.count(byTestId('view-settings'))) === 1);
+  check('scoring section renders', (await cdp.count(byTestId('section-scoring'))) === 1);
+  const roleWeight = await cdp.eval<string>(
+    `document.querySelector('[data-testid="weight-role"]').value`
+  );
+  check('fit weights default to 2.5', roleWeight === '2.5', roleWeight);
+
+  await cdp.click(byTestId('stack-strict'));
+  await Bun.sleep(150);
+  check(
+    'stack strictness preset switches',
+    (await cdp.eval<string>(
+      `document.querySelector('[data-testid="stack-strict"]').getAttribute('aria-pressed')`
+    )) === 'true'
+  );
+  await cdp.fill(byTestId('avoid-stack-add'), 'PHP');
+  await cdp.eval(`(() => {
+    const el = document.querySelector('[data-testid="avoid-stack-add"]');
+    el.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', bubbles: true }));
+  })()`);
+  await Bun.sleep(200);
+  check('avoid stack chip appears', (await cdp.count(byTestId('avoid-stack-PHP'))) === 1);
 
   await cdp.fill(byTestId('interval-input'), '45');
   await cdp.click(byTestId('remoteok-toggle'));
@@ -368,6 +395,14 @@ try {
   const interval = await cdp.eval<string>(`document.querySelector('[data-testid="interval-input"]').value`);
   const ashby = (await cdp.text(byTestId('ashby-notion'))) ?? '';
   check('settings survive reload', interval === '45' && ashby.includes('notion'), `interval=${interval} ashby=${ashby.trim()}`);
+  const strict = await cdp.eval<string>(
+    `document.querySelector('[data-testid="stack-strict"]').getAttribute('aria-pressed')`
+  );
+  check(
+    'scoring settings survive reload',
+    strict === 'true' && (await cdp.count(byTestId('avoid-stack-PHP'))) === 1,
+    `strict=${strict}`
+  );
 
   // ------------------------------------------------------------------ logs
   await cdp.click(byTestId('nav-logs'));

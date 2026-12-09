@@ -70,6 +70,15 @@ const defaultSettings = (): Settings => ({
     min_score: 5,
     title_blocked: [],
   },
+  scoring: {
+    weight_role: 2.5,
+    weight_seniority: 1.5,
+    weight_remote: 1,
+    weight_recency: 1,
+    stack_curve: 0.85,
+    avoid_stacks: [],
+    unleveled_mid: true,
+  },
   search: {
     enabled: true,
     run_with_worker: false,
@@ -97,7 +106,8 @@ export function createDemo(): Demo {
         'We are looking for an experienced engineer to build product surfaces with TypeScript and Rust. Remote across Europe and North America.',
       match_data: {
         total: 8.4,
-        skills: 3.4,
+        fit: 0.92,
+        stack: 0.9,
         title: 2.5,
         seniority: 1.5,
         remote: 1,
@@ -123,7 +133,8 @@ export function createDemo(): Demo {
       description: 'Rust, Kubernetes and PostgreSQL. Fully remote in LATAM.',
       match_data: {
         total: 6.9,
-        skills: 2.2,
+        fit: 0.86,
+        stack: 0.78,
         title: 1.1,
         seniority: 1.5,
         remote: 1,
@@ -150,7 +161,8 @@ export function createDemo(): Demo {
       description: 'Payments platform: Go, Kafka and PostgreSQL. Hybrid NYC, 3 days on-site.',
       match_data: {
         total: 5.5,
-        skills: 1.6,
+        fit: 0.68,
+        stack: 0.77,
         title: 2.5,
         seniority: 1,
         remote: 0.35,
@@ -179,7 +191,8 @@ export function createDemo(): Demo {
       filter_reason: 'score 2.1 below minimum (5.0)',
       match_data: {
         total: 2.1,
-        skills: 0,
+        fit: 0.58,
+        stack: 0.3,
         title: 0,
         seniority: 0.7,
         remote: 1,

@@ -43,6 +43,15 @@ const draft = reactive<Settings>({
     domains: [],
     max_pages_per_cycle: 8,
   },
+  scoring: {
+    weight_role: 2.5,
+    weight_seniority: 1.5,
+    weight_remote: 1,
+    weight_recency: 1,
+    stack_curve: 0.85,
+    avoid_stacks: [],
+    unleveled_mid: true,
+  },
 });
 
 const addInput = ref<Record<string, string>>({});
@@ -74,12 +83,45 @@ function reset() {
     queries: [...source.search.queries],
     domains: [...source.search.domains],
   };
+  draft.scoring = {
+    ...source.scoring,
+    avoid_stacks: [...source.scoring.avoid_stacks],
+  };
   addInput.value = {};
 }
 
 watch(() => state.settings, reset, { immediate: true, deep: true });
 
 const minScore = computed(() => draft.filters.min_score);
+
+const weightTotal = computed(
+  () =>
+    draft.scoring.weight_role +
+    draft.scoring.weight_seniority +
+    draft.scoring.weight_remote +
+    draft.scoring.weight_recency
+);
+
+const stackPresets = [
+  { value: 0.7, label: 'SOFT' },
+  { value: 0.85, label: 'BALANCED' },
+  { value: 1, label: 'STRICT' },
+] as const;
+
+const fitWeights = [
+  { key: 'weight_role', label: 'ROLE' },
+  { key: 'weight_seniority', label: 'SENIORITY' },
+  { key: 'weight_remote', label: 'REMOTE' },
+  { key: 'weight_recency', label: 'RECENCY' },
+] as const;
+
+function setStackCurve(value: number) {
+  draft.scoring.stack_curve = value;
+}
+
+function isStackCurve(value: number) {
+  return Math.abs(draft.scoring.stack_curve - value) < 0.001;
+}
 
 function setMinScore(value: number) {
   draft.filters.min_score = minScore.value === value ? 0 : value;
@@ -578,9 +620,120 @@ async function save() {
       </div>
     </div>
 
-    <!-- 05 MAINTENANCE -->
+    <!-- 05 SCORING -->
+    <div class="mt-8 flex items-baseline gap-3 border-b border-white/8 pb-2.5" data-testid="section-scoring">
+      <b class="font-mono text-[10px] tracking-[0.14em] text-lime">05</b>
+      <h2 class="m-0 text-[16px] font-semibold uppercase tracking-[0.04em]">SCORING</h2>
+    </div>
+
+    <p class="mt-3 mb-3 font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">
+      SCORE = 10 × FIT × STACK^CURVE · SAVING RESCORES EVERY STORED ROLE
+    </p>
+
+    <div class="grid grid-cols-2 gap-3 max-[1100px]:grid-cols-1">
+      <div class="flex flex-col gap-3 border border-white/8 bg-surface p-4">
+        <div class="flex items-baseline justify-between gap-3">
+          <b class="block text-[13px] font-medium">Fit weights</b>
+          <span class="font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
+            >TOTAL {{ weightTotal.toFixed(1) }}</span
+          >
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <label
+            v-for="row in fitWeights"
+            :key="row.key"
+            class="flex items-center justify-between gap-2 border border-white/8 px-2.5 py-1.5"
+          >
+            <span class="font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">{{ row.label }}</span>
+            <input
+              v-model.number="draft.scoring[row.key]"
+              type="number"
+              min="0"
+              max="10"
+              step="0.1"
+              class="w-[58px] border border-white/18 bg-transparent px-1.5 py-[3px] text-right font-mono text-[11px] outline-none focus:border-blue"
+              :data-testid="`${row.key.replace('_', '-')}`"
+            />
+          </label>
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-3 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Stack strictness</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
+            >HOW HARD A LOW STACK COVERAGE SINKS THE SCORE</small
+          >
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button
+            v-for="preset in stackPresets"
+            :key="preset.label"
+            type="button"
+            class="dk-btn"
+            :class="{ 'dk-btn-primary': isStackCurve(preset.value) }"
+            :aria-pressed="isStackCurve(preset.value)"
+            :data-testid="`stack-${preset.label.toLowerCase()}`"
+            @click="setStackCurve(preset.value)"
+          >
+            {{ preset.label }}
+          </button>
+        </div>
+        <p class="m-0 font-mono text-[9px] uppercase tracking-[0.06em] text-dim">
+          SOFT 0.70 · BALANCED 0.85 · STRICT 1.00
+        </p>
+      </div>
+
+      <div class="flex items-center justify-between gap-4 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Unleveled roles count as mid</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
+            >TITLES WITHOUT A LEVEL ("SOFTWARE ENGINEER")</small
+          >
+        </div>
+        <button
+          type="button"
+          class="dk-toggle"
+          :class="{ on: draft.scoring.unleveled_mid }"
+          :aria-pressed="draft.scoring.unleveled_mid"
+          aria-label="Unleveled roles count as mid"
+          data-testid="unleveled-mid"
+          @click="draft.scoring.unleveled_mid = !draft.scoring.unleveled_mid"
+        ></button>
+      </div>
+
+      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Avoid stacks</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
+            >TITLE HIT = ZERO STACK · BODY HIT = −30%</small
+          >
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button
+            v-for="stack in draft.scoring.avoid_stacks"
+            :key="stack"
+            type="button"
+            class="dk-chip dk-chip-err"
+            :data-testid="`avoid-stack-${stack}`"
+            @click="removeItem(draft.scoring.avoid_stacks, stack)"
+          >
+            {{ stack }} ×
+          </button>
+          <input
+            v-model="addInput.avoid"
+            class="dk-input w-[130px]"
+            placeholder="+ STACK"
+            data-testid="avoid-stack-add"
+            @keyup.enter="addItem('avoid', draft.scoring.avoid_stacks)"
+          />
+        </div>
+      </div>
+    </div>
+
+    <!-- 06 MAINTENANCE -->
     <div class="mt-8 flex items-baseline gap-3 border-b border-white/8 pb-2.5" data-testid="section-danger">
-      <b class="font-mono text-[10px] tracking-[0.14em] text-err">05</b>
+      <b class="font-mono text-[10px] tracking-[0.14em] text-err">06</b>
       <h2 class="m-0 text-[16px] font-semibold uppercase tracking-[0.04em]">MAINTENANCE</h2>
     </div>
 
@@ -594,9 +747,9 @@ async function save() {
       </button>
     </div>
 
-    <!-- 06 DANGER ZONE -->
+    <!-- 07 DANGER ZONE -->
     <div class="mt-8 flex items-baseline gap-3 border-b border-white/8 pb-2.5" data-testid="section-danger-zone">
-      <b class="font-mono text-[10px] tracking-[0.14em] text-err">06</b>
+      <b class="font-mono text-[10px] tracking-[0.14em] text-err">07</b>
       <h2 class="m-0 text-[16px] font-semibold uppercase tracking-[0.04em] text-err">DANGER ZONE</h2>
     </div>
 

@@ -243,7 +243,10 @@ function restore() {
           </div>
 
           <template v-if="coveragePct !== null">
-            <div class="mt-[18px] flex items-baseline justify-between gap-3">
+            <div
+              class="mt-[18px] flex items-baseline justify-between gap-3"
+              title="Raw coverage: role skills on your CV. The score uses the weighted STACK above."
+            >
               <div class="dk-lbl">SKILL COVERAGE</div>
               <b
                 :class="['font-mono text-[15px] font-bold tabular', coverageClass]"

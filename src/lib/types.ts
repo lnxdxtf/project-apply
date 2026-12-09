@@ -1,6 +1,9 @@
 export interface ScoreBreakdown {
   total: number;
-  skills: number;
+  /** 0..1 — role, seniority, remote and recency alignment. */
+  fit?: number;
+  /** 0..1 — share of the posting's stack covered by the resume. */
+  stack?: number;
   title: number;
   seniority: number;
   remote: number;
@@ -11,7 +14,7 @@ export interface ScoreBreakdown {
   role_skills?: string[];
   /** Subset of `role_skills` that is not on the resume. */
   gap_skills?: string[];
-  /** Share of `role_skills` covered by the resume (0..1). */
+  /** Raw share of `role_skills` covered by the resume (0..1). */
   coverage?: number;
   reasons: string[];
   no_profile: boolean;
@@ -128,11 +131,23 @@ export interface SearchSettings {
   max_pages_per_cycle: number;
 }
 
+export interface ScoringSettings {
+  weight_role: number;
+  weight_seniority: number;
+  weight_remote: number;
+  weight_recency: number;
+  /** 0.7 soft, 0.85 balanced, 1.0 strict. */
+  stack_curve: number;
+  avoid_stacks: string[];
+  unleveled_mid: boolean;
+}
+
 export interface Settings {
   sources: SourcesSettings;
   schedule: ScheduleSettings;
   filters: FilterSettings;
   search: SearchSettings;
+  scoring: ScoringSettings;
 }
 
 export interface Profile {

@@ -20,7 +20,12 @@ pub struct NormalizedJob {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ScoreBreakdown {
     pub total: f32,
-    pub skills: f32,
+    /// 0..1 — role, seniority, remote and recency alignment.
+    #[serde(default)]
+    pub fit: f32,
+    /// 0..1 — share of the posting's stack covered by the resume (title-heavy).
+    #[serde(default)]
+    pub stack: f32,
     pub title: f32,
     pub seniority: f32,
     pub remote: f32,
@@ -33,7 +38,7 @@ pub struct ScoreBreakdown {
     /// Subset of `role_skills` that is not on the resume.
     #[serde(default)]
     pub gap_skills: Vec<String>,
-    /// Share of `role_skills` covered by the resume (0..1).
+    /// Raw share of `role_skills` covered by the resume (0..1), used by the UI.
     #[serde(default)]
     pub coverage: f32,
     pub reasons: Vec<String>,

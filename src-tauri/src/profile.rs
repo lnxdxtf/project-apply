@@ -219,32 +219,56 @@ pub fn canonical_skills() -> Vec<&'static str> {
 /// single pass instead of ~150 `contains_phrase` calls.
 struct RoleScanner {
     acc: AhoCorasick,
+    /// Pattern index -> index in `SKILLS`.
+    canonical: Vec<usize>,
     names: Vec<&'static str>,
     /// Terms made only of word characters need boundary checks; punctuation
     /// terms ("C++", "C#") match as plain substrings, like `text::contains_phrase`.
     whole_word: Vec<bool>,
 }
 
-fn role_scanner() -> &'static RoleScanner {
-    static SCANNER: OnceLock<RoleScanner> = OnceLock::new();
-    SCANNER.get_or_init(|| {
-        let names: Vec<&'static str> = SKILLS.iter().map(|(name, _)| *name).collect();
-        let patterns: Vec<String> = names.iter().map(|name| name.to_lowercase()).collect();
-        let whole_word = patterns
-            .iter()
-            .map(|pattern| {
-                pattern
-                    .chars()
-                    .all(|c| c.is_alphanumeric() || c == ' ' || c == '-' || c == '_')
-            })
-            .collect();
-        let acc = AhoCorasick::new(&patterns).expect("skill scanner");
-        RoleScanner {
-            acc,
-            names,
-            whole_word,
+fn build_scanner(with_aliases: bool) -> RoleScanner {
+    let names: Vec<&'static str> = SKILLS.iter().map(|(name, _)| *name).collect();
+    let mut patterns: Vec<String> = Vec::new();
+    let mut canonical: Vec<usize> = Vec::new();
+
+    for (index, (name, aliases)) in SKILLS.iter().enumerate() {
+        patterns.push(name.to_lowercase());
+        canonical.push(index);
+        if with_aliases {
+            for alias in aliases.iter() {
+                patterns.push(alias.to_lowercase());
+                canonical.push(index);
+            }
         }
-    })
+    }
+
+    let whole_word = patterns
+        .iter()
+        .map(|pattern| {
+            pattern
+                .chars()
+                .all(|c| c.is_alphanumeric() || c == ' ' || c == '-' || c == '_')
+        })
+        .collect();
+    let acc = AhoCorasick::new(&patterns).expect("skill scanner");
+
+    RoleScanner {
+        acc,
+        canonical,
+        names,
+        whole_word,
+    }
+}
+
+fn role_scanner(with_aliases: bool) -> &'static RoleScanner {
+    static CANONICAL: OnceLock<RoleScanner> = OnceLock::new();
+    static ALIASED: OnceLock<RoleScanner> = OnceLock::new();
+    if with_aliases {
+        ALIASED.get_or_init(|| build_scanner(true))
+    } else {
+        CANONICAL.get_or_init(|| build_scanner(false))
+    }
 }
 
 fn is_boundary(char: Option<char>) -> bool {
@@ -252,23 +276,20 @@ fn is_boundary(char: Option<char>) -> bool {
         .unwrap_or(true)
 }
 
-/// Catalog skills mentioned by a posting, in catalog order. Case-insensitive
-/// and boundary aware, so "algorithms"/"governance" never read as "Go".
-pub fn role_skills(text: &str) -> Vec<String> {
-    let scanner = role_scanner();
+fn scan_skills(scanner: &RoleScanner, text: &str) -> Vec<String> {
     let lower = text.to_lowercase();
     let mut hits = vec![false; scanner.names.len()];
 
     for m in scanner.acc.find_overlapping_iter(&lower) {
-        let index = m.pattern().as_usize();
-        if scanner.whole_word[index] {
+        let pattern = m.pattern().as_usize();
+        if scanner.whole_word[pattern] {
             let before = lower[..m.start()].chars().next_back();
             let after = lower[m.end()..].chars().next();
             if !is_boundary(before) || !is_boundary(after) {
                 continue;
             }
         }
-        hits[index] = true;
+        hits[scanner.canonical[pattern]] = true;
     }
 
     scanner
@@ -278,6 +299,19 @@ pub fn role_skills(text: &str) -> Vec<String> {
         .filter(|(_, hit)| *hit)
         .map(|(name, _)| (*name).to_string())
         .collect()
+}
+
+/// Catalog skills mentioned by a posting, in catalog order. Case-insensitive
+/// and boundary aware, so "algorithms"/"governance" never read as "Go".
+/// Canonical names only — use `role_skills_aliased` for titles, where aliases
+/// like "Node" or "ReactJS" are unambiguous.
+pub fn role_skills(text: &str) -> Vec<String> {
+    scan_skills(role_scanner(false), text)
+}
+
+/// Same scan, but also matching the catalog aliases. Used on job titles.
+pub fn role_skills_aliased(text: &str) -> Vec<String> {
+    scan_skills(role_scanner(true), text)
 }
 
 fn detect_seniority(text: &str) -> Option<String> {

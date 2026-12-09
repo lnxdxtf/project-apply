@@ -127,23 +127,32 @@ O terminal agrupa as mensagens **por rodada do worker**:
 
 ## Danger zone
 
-Em **Settings → 06 DANGER ZONE**: apagar todas as vagas (exige digitar `DELETE`) e limpar o
+Em **Settings → 07 DANGER ZONE**: apagar todas as vagas (exige digitar `DELETE`) e limpar o
 histórico de logs. Perfil e configurações são preservados.
 
 Boards grandes (Greenhouse ~3,6 MB) fazem retry automático com backoff e timeout de 60s.
 
 ## Como o score é calculado
-| Componente | Peso máx. | Regra |
-| --- | --- | --- |
-| Skills | 4.0 | 0.8 por skill do perfil citada na vaga (cap 3.8) + 0.2 por skill no título (cap 0.4) |
-| Cargo | 2.5 | mesma área 2.5 · área tech adjacente 1.8 · fora da área 0 |
-| Senioridade | 1.5 | igual 1.5 · 1 nível de distância 1.0 · 2 níveis 0.4 · 3+ 0 |
 
-Áreas reconhecidas: engenharia, frontend, backend, fullstack, mobile, web3, devops/infra, dados, IA/ML, segurança, QA, design.
-Cargos de vendas, marketing, suporte, produto e jurídico recebem 0 nesse componente.
-"Senior / Staff" conta como senior (o menor nível citado no título).
-| Remoto | 1.0 | remoto 1.0 · presencial/híbrido 0.35 |
-| Recência | 1.0 | ≤3d 1.0 · ≤7d 0.85 · ≤14d 0.65 · ≤30d 0.45 · antiga 0.25 |
+```
+score = 10 × fit × stack^curva
+```
+
+- **stack** (0..1): cobertura do stack citado no anúncio. Título pesa 60%, descrição 40%;
+  a descrição usa `(acertos + 1) / (skills + 2)` (suavização), então 1/1 não vira 100% e
+  vaga sem stack reconhecida fica em 50% (neutro). Títulos também casam os aliases do
+  catálogo ("Node" → Node.js, "ReactJS" → React).
+- **fit** (0..1): média ponderada de cargo (mesma área 2.5 · tech adjacente 1.8 · fora 0),
+  senioridade (igual 1.5 · 1 nível 1.0 · 2 níveis 0.4), remoto (1.0 / 0.35) e recência
+  (≤3d 1.0 · ≤7d 0.85 · ≤14d 0.65 · ≤30d 0.45 · antiga 0.25). Pesos em
+  **Settings → 05 SCORING** (defaults 2.5 / 1.5 / 1 / 1).
+- **curva**: 0.70 suave · **0.85 equilibrado** · 1.00 estrito.
+
+Cargos de vendas, marketing, suporte, produto, jurídico e pre-sales (solutions architect,
+sales engineer) recebem 0 no componente de cargo. "Senior / Staff" conta como senior.
+
+**Stacks evitadas** (Settings → 05): skill citada no título e ausente do CV → stack 0; só no
+corpo → stack −30%. **Vagas sem nível** contam como mid por default.
 
 Sem currículo importado o score é neutro (5.0) e isso fica explícito na UI e nos logs.
 
@@ -158,8 +167,9 @@ Cada vaga guarda no `match_data` as skills reconhecidas no anúncio (`role_skill
 
 O scan é feito em Rust com **Aho-Corasick** (uma passada sobre o texto, não 150 buscas) e
 fronteira de palavra: "Go" não casa com "algorithms", "Java" não casa com "JavaScript".
-"Requeridas" aqui significa **mencionadas** no anúncio — o catálogo não distingue must-have de
-nice-to-have, e menções só por alias ("golang") não entram, mesma limitação do score.
+Títulos casam aliases ("Node", "ReactJS", "golang"); na descrição só os nomes canônicos
+entram, para não inflar a cobertura com termos ambíguos. O badge da lista mostra a
+cobertura **crua**; o score usa o `stack` ponderado (título 60%) exibido no breakdown.
 
 ## Estrutura
 

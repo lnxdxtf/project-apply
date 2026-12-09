@@ -712,7 +712,7 @@ fn persist_job(
     profile: Option<&crate::profile::Profile>,
     settings: &crate::settings::Settings,
 ) -> AppResult<PersistOutcome> {
-    let breakdown = score_job(profile, &normalized);
+    let breakdown = score_job(profile, &normalized, &settings.scoring);
     let mut reason = apply_filters(&normalized, &settings.filters);
     if reason.is_none() && breakdown.total < settings.filters.min_score {
         reason = Some(format!(
