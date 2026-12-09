@@ -318,7 +318,9 @@ try {
     ((await cdp.text(`${gitlabRow} [data-testid="job-coverage"]`)) ?? '').replace(/\s+/g, ' ').trim();
   check(
     'row shows coverage badge',
-    /\d+%/.test(rowCoverage) && rowCoverage.includes('MATCHED') && rowCoverage.includes('GAPS'),
+    /\d+%/.test(rowCoverage) &&
+      /\d+\/\d+ MATCHED/.test(rowCoverage) &&
+      rowCoverage.includes('GAPS'),
     rowCoverage
   );
   const sidebarCoverage = (await cdp.text(`${gitlabRow} [data-testid="coverage-value"]`))?.trim() ?? '';

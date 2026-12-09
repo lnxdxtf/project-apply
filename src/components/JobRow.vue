@@ -181,7 +181,7 @@ function restore() {
               >{{ coveragePct }}%</b
             >
             <span aria-hidden="true">·</span>
-            <span>{{ matchedSkills.length }} MATCHED</span>
+            <span>{{ matchedSkills.length }}/{{ roleTotal }} MATCHED</span>
             <span aria-hidden="true">·</span>
             <span>{{ gapSkills.length }} GAPS</span>
           </span>
