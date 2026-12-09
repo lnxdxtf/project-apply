@@ -123,9 +123,17 @@ try {
   check('min score meter updates', minScore === '8.0', `value=${minScore}`);
   const filteredCards = await cdp.count('[data-testid^="job-row-"]');
   check('min score filters the list', filteredCards < jobCards, `${jobCards} -> ${filteredCards}`);
+  const viewAt8 = await cdp.eval<string>(
+    `document.querySelector('[data-testid="stat-in-view"] b')?.textContent ?? ''`
+  );
+  check('in view card follows the min score', viewAt8.trim() === '1', `view=${viewAt8}`);
   await cdp.click(byTestId('min-score-tick-8'));
   await Bun.sleep(500);
   check('min score resets to zero', (await cdp.text(byTestId('min-score-value')))?.trim() === '0.0');
+  const viewReset = await cdp.eval<string>(
+    `document.querySelector('[data-testid="stat-in-view"] b')?.textContent ?? ''`
+  );
+  check('in view resets with the filters', viewReset.trim() === '2', `view=${viewReset}`);
 
   await cdp.fill(byTestId('search-input'), 'linear');
   await Bun.sleep(700);
@@ -351,12 +359,15 @@ try {
     'coverage hides without known skills',
     (await cdp.count('[data-testid="job-row-demo-remoteok-pm"] [data-testid="job-coverage"]')) === 0
   );
-  const filteredCard = ((await cdp.text(byTestId('stat-filtered-out'))) ?? '').toUpperCase();
+  const viewCard = ((await cdp.text(byTestId('stat-in-view'))) ?? '').toUpperCase();
   check(
-    'filtered card explains the dominant rule',
-    /REMOTE|SCORE|LOCATION/.test(filteredCard),
-    filteredCard.replace(/\s+/g, ' ').trim()
+    'in view card shows the current total',
+    viewCard.includes('IN VIEW') && /OF \d+/.test(viewCard),
+    viewCard.replace(/\s+/g, ' ').trim()
   );
+  const listEnd = ((await cdp.text(byTestId('list-end'))) ?? '').toUpperCase();
+  check('list ends with a marker', listEnd.includes('END OF LIST'), listEnd.replace(/\s+/g, ' ').trim());
+  check('progress bar hides when everything is loaded', (await cdp.count(byTestId('load-progress'))) === 0);
   await cdp.screenshot(`${SHOTS}\\02b-skills-sidebar.png`);
 
   // ------------------------------------------------------------- settings

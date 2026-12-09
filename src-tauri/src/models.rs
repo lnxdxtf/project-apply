@@ -120,6 +120,8 @@ pub struct JobsQuery {
     pub days: Option<i64>,
     /// View filter: only remote jobs (does not change stored statuses).
     pub remote_only: Option<bool>,
+    /// Pagination offset for infinite scroll.
+    pub offset: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]

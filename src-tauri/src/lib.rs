@@ -82,6 +82,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_jobs,
+            commands::count_jobs,
             commands::get_job,
             commands::set_job_status,
             commands::get_stats,

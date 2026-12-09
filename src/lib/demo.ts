@@ -330,6 +330,7 @@ export function demoListJobs(demo: Demo, query: JobsQuery): Job[] {
   const sources = query.sources ?? [];
   const days = query.days ?? 0;
   const remoteOnly = query.remote_only === true;
+  const offset = query.offset ?? 0;
   const cutoff = days > 0 ? Date.now() - days * 86_400_000 : null;
 
   const filtered = demo.jobs.filter((j) => {
@@ -361,7 +362,7 @@ export function demoListJobs(demo: Demo, query: JobsQuery): Job[] {
     default:
       sorted.sort((a, b) => b.score - a.score || b.last_seen_at.localeCompare(a.last_seen_at));
   }
-  return sorted.slice(0, query.limit ?? 300);
+  return sorted.slice(offset, offset + (query.limit ?? 50));
 }
 
 // ------------------------------------------------------------------- perfil

@@ -298,9 +298,10 @@ impl Db {
         }
     }
 
-    pub fn list_jobs(&self, query: &JobsQuery) -> AppResult<Vec<Job>> {
-        let conn = self.lock()?;
-        let mut sql = format!("SELECT {JOB_COLUMNS} FROM jobs WHERE 1 = 1");
+    /// WHERE clause shared by `list_jobs` and `count_jobs` (keeps pagination
+    /// and the view counter in sync).
+    fn jobs_filter(query: &JobsQuery) -> (String, Vec<Value>) {
+        let mut sql = String::from(" WHERE 1 = 1");
         let mut args: Vec<Value> = Vec::new();
 
         if let Some(status) = query
@@ -347,21 +348,44 @@ impl Db {
             args.push(Value::Text(format!("-{days} days")));
         }
 
+        (sql, args)
+    }
+
+    pub fn list_jobs(&self, query: &JobsQuery) -> AppResult<Vec<Job>> {
+        let conn = self.lock()?;
+        let (filter, mut args) = Self::jobs_filter(query);
+        let mut sql = format!("SELECT {JOB_COLUMNS} FROM jobs{filter}");
+
+        // `id` keeps pagination stable when score/last_seen_at are tied.
         sql.push_str(match query.sort.as_deref() {
-            Some("newest") => " ORDER BY last_seen_at DESC, score DESC",
-            Some("oldest") => " ORDER BY last_seen_at ASC, score ASC",
-            Some("score_asc") => " ORDER BY score ASC, last_seen_at DESC",
-            Some("score") | Some("score_desc") | None => " ORDER BY score DESC, last_seen_at DESC",
-            Some(_) => " ORDER BY score DESC, last_seen_at DESC",
+            Some("newest") => " ORDER BY last_seen_at DESC, score DESC, id ASC",
+            Some("oldest") => " ORDER BY last_seen_at ASC, score ASC, id ASC",
+            Some("score_asc") => " ORDER BY score ASC, last_seen_at DESC, id ASC",
+            Some("score") | Some("score_desc") | None => {
+                " ORDER BY score DESC, last_seen_at DESC, id ASC"
+            }
+            Some(_) => " ORDER BY score DESC, last_seen_at DESC, id ASC",
         });
 
-        let limit = query.limit.unwrap_or(300).clamp(1, 2000);
-        sql.push_str(" LIMIT ?");
+        let limit = query.limit.unwrap_or(50).clamp(1, 2000);
+        let offset = query.offset.unwrap_or(0);
+        sql.push_str(" LIMIT ? OFFSET ?");
         args.push(Value::Integer(limit as i64));
+        args.push(Value::Integer(offset as i64));
 
         let mut stmt = conn.prepare(&sql)?;
         let rows = stmt.query_map(params_from_iter(args.iter()), row_to_job)?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    pub fn count_jobs(&self, query: &JobsQuery) -> AppResult<i64> {
+        let conn = self.lock()?;
+        let (filter, args) = Self::jobs_filter(query);
+        Ok(conn.query_row(
+            &format!("SELECT COUNT(*) FROM jobs{filter}"),
+            params_from_iter(args.iter()),
+            |row| row.get(0),
+        )?)
     }
 
     pub fn get_job(&self, id: &str) -> AppResult<Option<Job>> {
@@ -418,7 +442,7 @@ impl Db {
         Ok(())
     }
 
-    pub fn count_jobs(&self) -> AppResult<i64> {
+    pub fn count_all_jobs(&self) -> AppResult<i64> {
         let conn = self.lock()?;
         Ok(conn.query_row("SELECT COUNT(*) FROM jobs", [], |r| r.get(0))?)
     }
@@ -795,6 +819,86 @@ mod tests {
         let removed = db.clear_jobs().unwrap();
         assert_eq!(removed, 0);
         assert_eq!(db.count_logs().unwrap(), 1);
+
+        drop(db);
+        cleanup(&path);
+    }
+
+    fn sample_job(id: &str, score: f32, remote: bool) -> Job {
+        Job {
+            id: id.into(),
+            source: "test".into(),
+            external_id: id.into(),
+            company: "Acme".into(),
+            title: format!("Engineer {id}"),
+            location: Some("Remote".into()),
+            remote: Some(remote),
+            salary: None,
+            url: "https://example.com".into(),
+            description: Some("Rust and TypeScript".into()),
+            posted_at: Some("2026-01-01T00:00:00Z".into()),
+            first_seen_at: "2026-01-01T00:00:00Z".into(),
+            last_seen_at: "2026-01-01T00:00:00Z".into(),
+            score,
+            match_data: None,
+            status: "new".into(),
+            filter_reason: None,
+            applied_at: None,
+            notes: None,
+        }
+    }
+
+    #[test]
+    fn pagination_is_stable_and_count_follows_filters() {
+        let (db, path) = temp_db("paging");
+        for i in 0..5 {
+            db.upsert_job(&sample_job(&format!("j{i}"), i as f32, i % 2 == 0))
+                .unwrap();
+        }
+
+        let page = |offset: u32| {
+            db.list_jobs(&JobsQuery {
+                sort: Some("score_desc".into()),
+                limit: Some(2),
+                offset: Some(offset),
+                ..Default::default()
+            })
+            .unwrap()
+        };
+        let p0 = page(0);
+        let p1 = page(2);
+        let p2 = page(4);
+        assert_eq!(p0.len(), 2);
+        assert_eq!(p1.len(), 2);
+        assert_eq!(p2.len(), 1);
+
+        let ids: Vec<String> = p0
+            .iter()
+            .chain(p1.iter())
+            .chain(p2.iter())
+            .map(|job| job.id.clone())
+            .collect();
+        let unique: std::collections::HashSet<&String> = ids.iter().collect();
+        assert_eq!(unique.len(), 5, "no duplicates across pages: {ids:?}");
+        assert!(p0[0].score >= p0[1].score);
+
+        assert_eq!(db.count_jobs(&JobsQuery::default()).unwrap(), 5);
+        assert_eq!(
+            db.count_jobs(&JobsQuery {
+                min_score: Some(3.0),
+                ..Default::default()
+            })
+            .unwrap(),
+            2
+        );
+        assert_eq!(
+            db.count_jobs(&JobsQuery {
+                remote_only: Some(true),
+                ..Default::default()
+            })
+            .unwrap(),
+            3
+        );
 
         drop(db);
         cleanup(&path);

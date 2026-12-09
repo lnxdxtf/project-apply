@@ -62,7 +62,7 @@ impl WorkerManager {
             last_run_at: self.last_run_at(),
             last_summary: self.last_summary(),
             db_path: db.path().display().to_string(),
-            total_jobs: db.count_jobs().unwrap_or(0),
+            total_jobs: db.count_all_jobs().unwrap_or(0),
             total_logs: db.count_logs().unwrap_or(0),
         }
     }

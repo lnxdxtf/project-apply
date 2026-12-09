@@ -37,6 +37,24 @@ const allSources = computed(() => activeSources.value.length === 0);
 const remoteOnly = computed(() => state.query.remote_only ?? false);
 const sort = computed(() => state.query.sort ?? 'score_desc');
 
+/** Why jobs landed in `filtered_out` (shown as a tooltip on the FILTERED tab). */
+const filteredBreakdown = computed(() => {
+  const stats = state.stats;
+  if (!stats || !stats.filtered_out) return '';
+  const raw: Array<[string, number]> = [
+    ['location', stats.filtered_location],
+    ['remote', stats.filtered_remote],
+    ['keywords', stats.filtered_keywords],
+    ['title', stats.filtered_title],
+    ['score', stats.filtered_score],
+    ['other', stats.filtered_other],
+  ];
+  const entries = raw.filter(([, count]) => count > 0);
+  return entries.length
+    ? `Excluded by saved rules: ${entries.map(([label, count]) => `${label} ${count}`).join(' · ')}`
+    : '';
+});
+
 /** Keywords and the free-text search share one query string; chips mirror its tokens. */
 const terms = computed(() => (state.query.search ?? '').split(/\s+/).filter(Boolean));
 const activeTerms = computed(() => new Set(terms.value.map((t) => t.toLowerCase())));
@@ -162,6 +180,7 @@ async function toggleRemoteOnly() {
           :key="filter.value"
           type="button"
           :data-testid="`filter-${filter.value}`"
+          :title="filter.value === 'filtered_out' ? filteredBreakdown || undefined : undefined"
           :class="[
             'border-0 bg-transparent px-0 py-1 font-mono text-[10.5px] uppercase tracking-[0.1em] transition-colors',
             state.query.status === filter.value

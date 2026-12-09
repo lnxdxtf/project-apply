@@ -21,6 +21,14 @@ pub async fn get_jobs(
 }
 
 #[tauri::command]
+pub async fn count_jobs(
+    state: State<'_, Arc<AppState>>,
+    query: Option<JobsQuery>,
+) -> AppResult<i64> {
+    state.db.count_jobs(&query.unwrap_or_default())
+}
+
+#[tauri::command]
 pub async fn get_job(state: State<'_, Arc<AppState>>, id: String) -> AppResult<Option<Job>> {
     state.db.get_job(&id)
 }

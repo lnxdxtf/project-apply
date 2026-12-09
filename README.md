@@ -163,13 +163,24 @@ Vagas que falham em um filtro viram `filtered_out` com o motivo salvo — nada �
 ## Status e filtros
 
 `filtered_out` significa **rejeitada pelas regras salvas** em Settings → 03 FILTERS: remote only,
-localizações aceitas, keywords/títulos bloqueados ou score abaixo do mínimo. O card
-**FILTERED OUT** mostra o total e, abaixo, a regra dominante (ex.: `LOCATION · 317`); o tooltip
-traz o breakdown completo (location / remote / keywords / title / score).
+localizações aceitas, keywords/títulos bloqueados ou score abaixo do mínimo. A aba **FILTERED**
+mostra essas vagas e o tooltip dela traz o breakdown por regra (location / remote / keywords /
+title / score).
 
-A barra da lista (`MIN SCORE · VIEW`, `REMOTE ONLY · VIEW`, status, data, fontes, keywords e
-busca) é só visualização: ela filtra a consulta e **não** reclassifica nada. Para mudar o que é
-descartado, use as regras em Settings e salve — o app rescoreia e atualiza os cards.
+O card **IN VIEW** mostra o total que casa com os filtros atuais (ex.: `200 OF 937`). A barra da
+lista (`MIN SCORE · VIEW`, `REMOTE ONLY · VIEW`, status, data, fontes, keywords e busca) é só
+visualização: ela filtra a consulta e **não** reclassifica nada. Para mudar o que é descartado,
+use as regras em Settings e salve — o app rescoreia e atualiza os cards.
+
+## Lista e scroll infinito
+
+- 50 vagas por página; um `IntersectionObserver` (600px de antecedência) carrega a próxima
+  quando o fim se aproxima.
+- Barra de 3px entre a lista e o rodapé mostra `carregadas / total`; quando acaba, vira
+  `END OF LIST · N ROLES`.
+- Rodapé: `150 LOADED OF 510 · SORT: SCORE ↓`.
+- A ordenação inclui `id` como desempate para a paginação não duplicar linhas com score igual.
+- Mudar filtro/busca/ordenação reseta para a primeira página e volta ao topo.
 
 ## Cobertura de skills
 

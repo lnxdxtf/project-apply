@@ -3,48 +3,27 @@ import { computed } from 'vue';
 
 import { fmtNumber, state } from '../lib/store';
 
-/** Dominant rule that produced the filtered_out rows, plus the full breakdown. */
-const filtered = computed(() => {
-  const stats = state.stats;
-  if (!stats) return null;
-  const entries = [
-    { label: 'LOCATION', value: stats.filtered_location },
-    { label: 'REMOTE', value: stats.filtered_remote },
-    { label: 'KEYWORDS', value: stats.filtered_keywords },
-    { label: 'TITLE', value: stats.filtered_title },
-    { label: 'SCORE', value: stats.filtered_score },
-    { label: 'OTHER', value: stats.filtered_other },
-  ]
-    .filter((entry) => entry.value > 0)
-    .sort((a, b) => b.value - a.value);
-  if (!entries.length) return null;
-  return {
-    hint: `${entries[0].label} · ${fmtNumber(entries[0].value)}`,
-    title: `Excluded by your saved rules: ${entries
-      .map((entry) => `${entry.label.toLowerCase()} ${fmtNumber(entry.value)}`)
-      .join(' · ')}`,
-  };
-});
-
 const items = computed(() => {
   const stats = state.stats;
   if (!stats) return [];
   return [
-    { label: 'TOTAL', value: fmtNumber(stats.total), tone: '' },
-    { label: 'NEW', value: fmtNumber(stats.new), tone: '' },
-    { label: 'SHORTLISTED', value: fmtNumber(stats.shortlisted), tone: '' },
-    { label: 'APPLIED', value: fmtNumber(stats.applied), tone: '' },
+    { label: 'TOTAL', value: fmtNumber(stats.total), tone: '', hint: '', title: '' },
+    { label: 'NEW', value: fmtNumber(stats.new), tone: '', hint: '', title: '' },
+    { label: 'SHORTLISTED', value: fmtNumber(stats.shortlisted), tone: '', hint: '', title: '' },
+    { label: 'APPLIED', value: fmtNumber(stats.applied), tone: '', hint: '', title: '' },
     {
-      label: 'FILTERED OUT',
-      value: fmtNumber(stats.filtered_out),
+      label: 'IN VIEW',
+      value: fmtNumber(state.viewCount),
       tone: '',
-      hint: filtered.value?.hint ?? '',
-      title: filtered.value?.title ?? '',
+      hint: `OF ${fmtNumber(stats.total)}`,
+      title: 'Jobs matching the current list filters',
     },
     {
       label: 'AVG SCORE',
       value: stats.avg_score.toFixed(1),
       tone: 'text-lime',
+      hint: '',
+      title: '',
     },
   ];
 });

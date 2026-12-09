@@ -22,6 +22,7 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
 
 export const api = {
   getJobs: (query?: JobsQuery) => call<Job[]>('get_jobs', { query }),
+  countJobs: (query?: JobsQuery) => call<number>('count_jobs', { query }),
   getJob: (id: string) => call<Job | null>('get_job', { id }),
   setJobStatus: (id: string, status: string) =>
     call<void>('set_job_status', { id, status }),

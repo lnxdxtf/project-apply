@@ -180,4 +180,6 @@ export interface JobsQuery {
   days?: number | null;
   /** View filter: only remote jobs; stored statuses are untouched. */
   remote_only?: boolean;
+  /** Pagination offset for infinite scroll. */
+  offset?: number;
 }

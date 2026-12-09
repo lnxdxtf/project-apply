@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 
 import FilterBar from '../components/FilterBar.vue';
 import JobRow from '../components/JobRow.vue';
 import StatsStrip from '../components/StatsStrip.vue';
-import { fmtNumber, runCycleNow, setView, state, timeAgo } from '../lib/store';
+import { fmtNumber, loadMoreJobs, runCycleNow, setView, state, timeAgo } from '../lib/store';
 
 const jobs = computed(() => state.jobs);
 const stats = computed(() => state.stats);
@@ -19,6 +19,55 @@ const sortLabel = computed(
       newest: 'NEWEST',
       oldest: 'OLDEST',
     })[state.query.sort ?? 'score_desc'] ?? 'SCORE ↓'
+);
+
+const sentinel = ref<HTMLElement | null>(null);
+let observer: IntersectionObserver | null = null;
+
+const loadedPct = computed(() => {
+  if (!state.viewCount) return 0;
+  return Math.min(100, Math.round((jobs.value.length / state.viewCount) * 100));
+});
+const hasMore = computed(() => jobs.value.length < state.viewCount);
+
+function nearBottom() {
+  const el = sentinel.value;
+  return !!el && el.getBoundingClientRect().top < window.innerHeight + 600;
+}
+
+function maybeLoadMore() {
+  if (nearBottom()) void loadMoreJobs();
+}
+
+onMounted(() => {
+  observer = new IntersectionObserver(
+    (entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) void loadMoreJobs();
+    },
+    { rootMargin: '600px 0px' }
+  );
+  if (sentinel.value) observer.observe(sentinel.value);
+});
+
+onUnmounted(() => {
+  observer?.disconnect();
+  observer = null;
+});
+
+// A short page can still leave the sentinel on screen; keep filling the viewport.
+watch(
+  () => jobs.value.length,
+  async () => {
+    await nextTick();
+    maybeLoadMore();
+  },
+  { flush: 'post' }
+);
+
+// Filter/search changes start a new list: back to the top.
+watch(
+  () => JSON.stringify(state.query),
+  () => window.scrollTo({ top: 0 })
 );
 </script>
 
@@ -72,10 +121,32 @@ const sortLabel = computed(
       <JobRow v-for="job in jobs" :key="job.id" :job="job" />
     </div>
 
+    <div ref="sentinel" class="h-px w-full" aria-hidden="true"></div>
+
+    <div v-if="jobs.length && hasMore" class="py-3" data-testid="load-progress">
+      <span
+        class="dk-bar"
+        role="progressbar"
+        :aria-valuenow="loadedPct"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        :aria-label="`${jobs.length} of ${state.viewCount} loaded`"
+      >
+        <i :style="{ width: `${loadedPct}%`, transition: 'width 0.2s ease' }"></i>
+      </span>
+    </div>
+    <p
+      v-else-if="jobs.length"
+      class="m-0 py-3 text-center font-mono text-[9px] uppercase tracking-[0.14em] text-dim"
+      data-testid="list-end"
+    >
+      END OF LIST · {{ fmtNumber(jobs.length) }} ROLES
+    </p>
+
     <div
       class="flex items-center justify-between gap-4 border-t border-white/8 py-4 font-mono text-[9.5px] uppercase tracking-[0.14em] text-dim max-[900px]:flex-col max-[900px]:items-start"
     >
-      <span>{{ fmtNumber(jobs.length) }} SHOWN · SORT: {{ sortLabel }}</span>
+      <span>{{ fmtNumber(jobs.length) }} LOADED OF {{ fmtNumber(state.viewCount) }} · SORT: {{ sortLabel }}</span>
       <span>RUN #{{ runId }} · {{ lastRun }} · LOCAL DB</span>
     </div>
   </section>

@@ -50,11 +50,15 @@ export const state = reactive({
     min_score: 0,
     search: '',
     sort: 'score_desc',
-    limit: 300,
+    limit: 50,
     sources: [],
     days: null,
     remote_only: false,
+    offset: 0,
   } as JobsQuery,
+  viewCount: 0,
+  loadingMore: false,
+  loadedAll: false,
   logLevel: 'all',
   logAutoscroll: true,
   toast: null as Toast | null,
@@ -82,8 +86,51 @@ export function setView(view: ViewKey) {
 
 // ------------------------------------------------------------------ refresh
 
+const PAGE_SIZE = 50;
+let jobsVersion = 0;
+
 export async function refreshJobs() {
-  state.jobs = IS_TAURI ? await api.getJobs({ ...state.query }) : demoListJobs(demo, state.query);
+  const version = ++jobsVersion;
+  state.query.offset = 0;
+  state.loadingMore = false;
+  state.loadedAll = false;
+
+  if (!IS_TAURI) {
+    const all = demoListJobs(demo, { ...state.query, limit: 100_000, offset: 0 });
+    const page = demoListJobs(demo, { ...state.query, limit: PAGE_SIZE, offset: 0 });
+    state.viewCount = all.length;
+    state.jobs = page;
+    state.loadedAll = page.length >= state.viewCount;
+    return;
+  }
+
+  const query = { ...state.query, limit: PAGE_SIZE, offset: 0 };
+  const [jobs, count] = await Promise.all([api.getJobs(query), api.countJobs(query)]);
+  if (version !== jobsVersion) return;
+  state.jobs = jobs;
+  state.viewCount = count;
+  state.loadedAll = jobs.length >= count;
+}
+
+/** Appends the next page; the IntersectionObserver in JobsView drives it. */
+export async function loadMoreJobs() {
+  if (state.loadingMore || state.loadedAll) return;
+  const version = jobsVersion;
+  state.loadingMore = true;
+  try {
+    const offset = state.jobs.length;
+    const query = { ...state.query, limit: PAGE_SIZE, offset };
+    const jobs = IS_TAURI
+      ? await api.getJobs(query)
+      : demoListJobs(demo, { ...query, limit: PAGE_SIZE, offset });
+    if (version !== jobsVersion) return;
+    if (jobs.length) state.jobs.push(...jobs);
+    state.loadedAll = jobs.length < PAGE_SIZE || state.jobs.length >= state.viewCount;
+  } catch (err) {
+    if (version === jobsVersion) notify('error', String(err));
+  } finally {
+    if (version === jobsVersion) state.loadingMore = false;
+  }
 }
 
 export async function refreshStats() {
