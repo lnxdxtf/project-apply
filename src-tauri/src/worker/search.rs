@@ -18,16 +18,24 @@ use crate::worker::sources::percent_decode;
 const COOLDOWN_SECONDS: i64 = 30 * 60;
 static COOLDOWN_UNTIL: AtomicI64 = AtomicI64::new(0);
 
-fn cooling_down() -> Option<String> {
+pub fn cooling_down() -> Option<String> {
     let until = COOLDOWN_UNTIL.load(Ordering::Relaxed);
     let now = Utc::now().timestamp();
     if until > now {
         let minutes = ((until - now) + 59) / 60;
         return Some(format!(
-            "search provider cooling down after a rate limit ({minutes} min left)"
+            "DuckDuckGo is cooling down after a bot check ({minutes} min left)"
         ));
     }
     None
+}
+
+pub fn cooldown_until() -> i64 {
+    COOLDOWN_UNTIL.load(Ordering::Relaxed)
+}
+
+pub fn restore_cooldown(until: i64) {
+    COOLDOWN_UNTIL.store(until, Ordering::Relaxed);
 }
 
 fn start_cooldown() {
@@ -82,15 +90,17 @@ pub async fn duckduckgo(client: &Client, query: &str) -> AppResult<Vec<SearchHit
     if !status.is_success() {
         start_cooldown();
         return Err(AppError(format!(
-            "DuckDuckGo returned HTTP {status} (rate limited) — cooling down"
+            "DuckDuckGo returned HTTP {status} — provider blocked for {} min",
+            COOLDOWN_SECONDS / 60
         )));
     }
     let html = res.text().await?;
     if html.contains("anomaly-modal") || html.contains("challenge-form") || html.len() < 20_000 {
         start_cooldown();
-        return Err(AppError(
-            "DuckDuckGo asked for verification (rate limited) — cooling down".into(),
-        ));
+        return Err(AppError(format!(
+            "DuckDuckGo blocked automated requests (bot check) — provider on cooldown for {} min",
+            COOLDOWN_SECONDS / 60
+        )));
     }
 
     let Ok(re) = Regex::new(r#"(?s)<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>"#)

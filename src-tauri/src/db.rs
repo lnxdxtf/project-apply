@@ -415,9 +415,7 @@ impl Db {
             Some("newest") => {
                 " ORDER BY julianday(coalesce(posted_at, first_seen_at)) DESC, id ASC"
             }
-            Some("oldest") => {
-                " ORDER BY julianday(coalesce(posted_at, first_seen_at)) ASC, id ASC"
-            }
+            Some("oldest") => " ORDER BY julianday(coalesce(posted_at, first_seen_at)) ASC, id ASC",
             Some("score_asc") => " ORDER BY score ASC, last_seen_at DESC, id ASC",
             Some("coverage") => {
                 " ORDER BY CAST(json_extract(match_data, '$.coverage') AS REAL) DESC, \

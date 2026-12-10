@@ -84,13 +84,20 @@ cargo check
 | --- | --- | --- |
 | Ashby | `api.ashbyhq.com/posting-api/job-board/<slug>` | lista de slugs |
 | Greenhouse | `boards-api.greenhouse.io/v1/boards/<token>/jobs?content=true` | lista de tokens |
+| Lever | `api.lever.co/v0/postings/<slug>?mode=json` | lista de slugs |
+| Workable | `apply.workable.com/api/v1/widget/accounts/<slug>?details=true` | lista de contas |
 | RemoteOK | `remoteok.com/api` | liga/desliga |
+| Remotive | `remotive.com/api/remote-jobs` | liga/desliga |
+| We Work Remotely | RSS `weworkremotely.com/categories/remote-programming-jobs.rss` | liga/desliga |
+| Jobicy | `jobicy.com/api/v2/remote-jobs` | liga/desliga |
 | **Gupy** | `portal.gupy.io/job-search/term=<termo>?page=N` (`__NEXT_DATA__`) | termos de busca |
 | **Programathor** | listagem `programathor.com.br/jobs?page=N` + página de detalhe | liga/desliga |
 | **Himalayas** | `himalayas.app/jobs/api` (JSON, cursor) | liga/desliga |
 
 Para achar o slug do Ashby: `https://jobs.ashbyhq.com/<slug>`.
 Para Greenhouse: `https://boards.greenhouse.io/<token>`.
+Para Lever/Workable: use **Add a company** em Settings → 01 SOURCES — o app testa o nome nos
+quatro ATS e adiciona o board que responder.
 
 **Brasil**: Gupy é o maior ATS do país — o worker consulta o portal público com os termos
 configurados (default: desenvolvedor, engenheiro de software, backend, frontend, full stack, dados).
@@ -114,10 +121,13 @@ Camada opcional em **Settings → 04 DISCOVERY**:
 - Limites: `max_pages_per_cycle` (default 8), 1,2s entre queries e 300ms entre páginas.
 - **Run with worker** (default `false`): com ele desligado a busca não entra nos ciclos
   automáticos. O botão **RUN DISCOVERY NOW** roda só a descoberta, criando a própria seção no log.
-- **Rate limit**: o DuckDuckGo bloqueia rajadas de consultas automatizadas. Ao receber a página
-  de verificação, o provider entra em **cooldown de 30 min**, registra um `warn` (não conta como
-  erro) e o resto do ciclo segue normalmente. Se o bloqueio persistir, as alternativas são
-  aguardar a janela ou usar a Brave Search API (grátis até 2k consultas/mês, mas exige conta).
+- **Rate limit**: o DuckDuckGo detecta automação e devolve uma página de captcha (`cc=botnet`).
+  Ao receber isso, o provider entra em **cooldown de 30 min**, registra um `warn` com o motivo e a
+  janela restante, e grava `meta.search_cooldown_until` — reiniciar o app **não** contorna o
+  bloqueio. Durante o cooldown, `RUN DISCOVERY NOW` apenas registra “discovery skipped —
+  DuckDuckGo is cooling down…”.
+- Se o IP continuar marcado, as fontes diretas (Lever/Workable/Remotive/WWR/Jobicy) seguem
+  funcionando; a busca é só um extra para descobrir boards desconhecidos.
 
 ## Logs
 

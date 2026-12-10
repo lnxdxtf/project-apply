@@ -1,7 +1,7 @@
 ﻿<script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
 
-import { clearJobs, clearLogs, rescoreAll, runDiscovery, saveSettings, splitList, state, testNotification } from '../lib/store';
+import { clearJobs, clearLogs, detectCompany, rescoreAll, runDiscovery, saveSettings, splitList, state, testNotification } from '../lib/store';
 import type { Settings } from '../lib/types';
 
 const deleteConfirm = ref('');
@@ -22,7 +22,12 @@ const draft = reactive<Settings>({
   sources: {
     ashby: [],
     greenhouse: [],
+    lever: [],
+    workable: [],
     remoteok: true,
+    remotive: true,
+    weworkremotely: true,
+    jobicy: true,
     gupy_terms: [],
     programathor: true,
     himalayas: true,
@@ -64,6 +69,23 @@ const draft = reactive<Settings>({
 
 const addInput = ref<Record<string, string>>({});
 const saving = ref(false);
+const companyInput = ref('');
+const findingBoard = ref(false);
+
+async function findBoard() {
+  const name = companyInput.value.trim();
+  if (!name) return;
+  findingBoard.value = true;
+  try {
+    const board = await detectCompany(name);
+    if (!board) return;
+    const list = draft.sources[board.source];
+    if (!list.includes(board.slug)) list.push(board.slug);
+    companyInput.value = '';
+  } finally {
+    findingBoard.value = false;
+  }
+}
 
 function snapshot(): Settings {
   return JSON.parse(JSON.stringify(state.settings ?? draft)) as Settings;
@@ -76,6 +98,8 @@ function reset() {
     ...source.sources,
     ashby: [...source.sources.ashby],
     greenhouse: [...source.sources.greenhouse],
+    lever: [...source.sources.lever],
+    workable: [...source.sources.workable],
     gupy_terms: [...source.sources.gupy_terms],
   };
   draft.schedule = { ...source.schedule };
@@ -184,6 +208,33 @@ async function save() {
     </div>
 
     <div class="grid grid-cols-2 gap-3 max-[1100px]:grid-cols-1">
+      <div class="col-span-2 flex flex-col gap-2 border border-white/8 bg-surface p-4 max-[1100px]:col-span-1">
+        <div>
+          <b class="block text-[13px] font-medium">Add a company</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
+            >DETECTS ASHBY / GREENHOUSE / LEVER / WORKABLE FROM THE NAME</small
+          >
+        </div>
+        <div class="flex gap-2">
+          <input
+            v-model="companyInput"
+            class="dk-input flex-1"
+            placeholder="COMPANY NAME"
+            data-testid="company-input"
+            @keyup.enter="findBoard"
+          />
+          <button
+            type="button"
+            class="dk-btn shrink-0"
+            :disabled="findingBoard"
+            data-testid="company-detect"
+            @click="findBoard"
+          >
+            {{ findingBoard ? 'SEARCHING…' : 'FIND BOARD' }}
+          </button>
+        </div>
+      </div>
+
       <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
         <div>
           <b class="block text-[13px] font-medium">Ashby slugs</b>
@@ -236,6 +287,58 @@ async function save() {
         </div>
       </div>
 
+      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Lever slugs</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">jobs.lever.co/&lt;slug&gt;</small>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button
+            v-for="slug in draft.sources.lever"
+            :key="slug"
+            type="button"
+            class="dk-chip dk-chip-lime"
+            :data-testid="`lever-${slug}`"
+            @click="removeItem(draft.sources.lever, slug)"
+          >
+            {{ slug }} ×
+          </button>
+          <input
+            v-model="addInput.lever"
+            class="dk-input w-[110px]"
+            placeholder="+ ADD"
+            data-testid="lever-add"
+            @keyup.enter="addItem('lever', draft.sources.lever)"
+          />
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Workable accounts</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">apply.workable.com/&lt;account&gt;</small>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button
+            v-for="slug in draft.sources.workable"
+            :key="slug"
+            type="button"
+            class="dk-chip dk-chip-lime"
+            :data-testid="`workable-${slug}`"
+            @click="removeItem(draft.sources.workable, slug)"
+          >
+            {{ slug }} ×
+          </button>
+          <input
+            v-model="addInput.workable"
+            class="dk-input w-[110px]"
+            placeholder="+ ADD"
+            data-testid="workable-add"
+            @keyup.enter="addItem('workable', draft.sources.workable)"
+          />
+        </div>
+      </div>
+
       <div class="flex items-center justify-between gap-4 border border-white/8 bg-surface p-4">
         <div>
           <b class="block text-[13px] font-medium">RemoteOK feed</b>
@@ -249,6 +352,54 @@ async function save() {
           aria-label="RemoteOK feed"
           data-testid="remoteok-toggle"
           @click="draft.sources.remoteok = !draft.sources.remoteok"
+        ></button>
+      </div>
+
+      <div class="flex items-center justify-between gap-4 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Remotive feed</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">KEYLESS · REMOTE-ONLY API</small>
+        </div>
+        <button
+          type="button"
+          class="dk-toggle"
+          :class="{ on: draft.sources.remotive }"
+          :aria-pressed="draft.sources.remotive"
+          aria-label="Remotive feed"
+          data-testid="remotive-toggle"
+          @click="draft.sources.remotive = !draft.sources.remotive"
+        ></button>
+      </div>
+
+      <div class="flex items-center justify-between gap-4 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">We Work Remotely RSS</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">KEYLESS · PROGRAMMING FEED</small>
+        </div>
+        <button
+          type="button"
+          class="dk-toggle"
+          :class="{ on: draft.sources.weworkremotely }"
+          :aria-pressed="draft.sources.weworkremotely"
+          aria-label="We Work Remotely feed"
+          data-testid="weworkremotely-toggle"
+          @click="draft.sources.weworkremotely = !draft.sources.weworkremotely"
+        ></button>
+      </div>
+
+      <div class="flex items-center justify-between gap-4 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Jobicy feed</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">KEYLESS · REMOTE API</small>
+        </div>
+        <button
+          type="button"
+          class="dk-toggle"
+          :class="{ on: draft.sources.jobicy }"
+          :aria-pressed="draft.sources.jobicy"
+          aria-label="Jobicy feed"
+          data-testid="jobicy-toggle"
+          @click="draft.sources.jobicy = !draft.sources.jobicy"
         ></button>
       </div>
 

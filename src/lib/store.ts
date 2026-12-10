@@ -470,6 +470,25 @@ export async function testNotification() {
   }
 }
 
+export async function detectCompany(name: string) {
+  if (!IS_TAURI) {
+    notify('info', 'Board detection needs the desktop app.');
+    return null;
+  }
+  try {
+    const board = await api.detectCompany(name);
+    if (!board) {
+      notify('error', `No board found for "${name}".`);
+      return null;
+    }
+    notify('success', `Found ${board.source} board: ${board.slug}`);
+    return board;
+  } catch (err) {
+    notify('error', String(err));
+    return null;
+  }
+}
+
 /** Applies the configured minimum score / remote gate to the demo jobs. */
 function applyDemoFilters() {
   const min = demo.settings.filters.min_score;

@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
+  DetectedBoard,
   Job,
   JobsQuery,
   LogEntry,
@@ -42,6 +43,7 @@ export const api = {
   runCycleNow: () => call<void>('run_cycle_now'),
   runDiscoveryNow: () => call<void>('run_discovery_now'),
   testNotification: () => call<void>('test_notification'),
+  detectCompany: (name: string) => call<DetectedBoard | null>('detect_company', { name }),
   getStatus: () => call<WorkerStatus>('get_status'),
   getRuns: (limit = 20) => call<RunSummary[]>('get_runs', { limit }),
   rescoreAll: () => call<number>('rescore_all'),

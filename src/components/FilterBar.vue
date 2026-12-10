@@ -12,7 +12,7 @@ const statusFilters = [
   { value: 'dismissed', label: 'DISMISSED' },
 ];
 
-const sources = ['ashby', 'greenhouse', 'remoteok', 'gupy', 'programathor', 'himalayas', 'web'] as const;
+const sources = ['ashby', 'greenhouse', 'lever', 'workable', 'remoteok', 'remotive', 'weworkremotely', 'jobicy', 'gupy', 'programathor', 'himalayas', 'web'] as const;
 
 const sortOptions = [
   { value: 'score_desc', label: 'SCORE ↓' },
@@ -313,7 +313,7 @@ async function toggleRemoteOnly() {
 
       <span class="h-4 w-px bg-white/8" aria-hidden="true"></span>
 
-      <div class="flex items-center gap-2" data-testid="source-filter">
+      <div class="flex flex-wrap items-center gap-2" data-testid="source-filter">
         <span class="dk-lbl">SOURCES</span>
         <button
           type="button"

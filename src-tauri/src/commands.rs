@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use chrono::Utc;
+use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 
 use crate::AppState;
@@ -227,6 +228,72 @@ pub async fn run_discovery_now(app: AppHandle, state: State<'_, Arc<AppState>>) 
 pub async fn test_notification(app: AppHandle) -> AppResult<()> {
     worker::send_test_notification(&app);
     Ok(())
+}
+
+#[derive(Serialize)]
+pub struct DetectedBoard {
+    pub source: String,
+    pub slug: String,
+}
+
+/// Try the company name against every supported board and return the first hit.
+#[tauri::command]
+pub async fn detect_company(name: String) -> AppResult<Option<DetectedBoard>> {
+    let client = reqwest::Client::builder()
+        .user_agent("ProjectApply/0.1 (+local job discovery)")
+        .timeout(std::time::Duration::from_secs(8))
+        .build()?;
+
+    for slug in crate::worker::sources::slug_candidates(&name) {
+        let probes = [
+            (
+                "ashby",
+                format!("https://api.ashbyhq.com/posting-api/job-board/{slug}"),
+                true,
+            ),
+            (
+                "greenhouse",
+                format!("https://boards-api.greenhouse.io/v1/boards/{slug}/jobs"),
+                true,
+            ),
+            (
+                "lever",
+                format!("https://api.lever.co/v0/postings/{slug}?mode=json"),
+                false,
+            ),
+            (
+                "workable",
+                format!("https://apply.workable.com/api/v1/widget/accounts/{slug}"),
+                true,
+            ),
+        ];
+        for (source, url, object) in probes {
+            if probe_board(&client, &url, object).await {
+                return Ok(Some(DetectedBoard {
+                    source: source.into(),
+                    slug,
+                }));
+            }
+        }
+    }
+    Ok(None)
+}
+
+async fn probe_board(client: &reqwest::Client, url: &str, object: bool) -> bool {
+    let Ok(res) = client.get(url).send().await else {
+        return false;
+    };
+    if !res.status().is_success() {
+        return false;
+    }
+    let Ok(json) = res.json::<serde_json::Value>().await else {
+        return false;
+    };
+    if object {
+        json.get("jobs").is_some()
+    } else {
+        json.is_array()
+    }
 }
 
 #[tauri::command]

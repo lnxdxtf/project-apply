@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+use chrono::{DateTime, TimeZone, Utc};
+use regex::Regex;
 use reqwest::Client;
 use serde_json::Value;
 use tokio::time::sleep;
@@ -225,6 +227,324 @@ pub async fn fetch_remoteok(client: &Client, limit: u32) -> AppResult<Vec<Normal
     Ok(out)
 }
 
+// ------------------------------------------------------------- global feeds
+
+/// Remotive: keyless remote-job API. Every listing is remote.
+pub async fn fetch_remotive(client: &Client, limit: u32) -> AppResult<Vec<NormalizedJob>> {
+    let url = format!("https://remotive.com/api/remote-jobs?limit={limit}");
+    let json = fetch_json(client, &url).await?;
+    let jobs = json
+        .get("jobs")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+
+    let mut out = Vec::new();
+    for item in jobs.iter().take(limit as usize) {
+        let Some(id) = item.get("id").map(|value| value.to_string()) else {
+            continue;
+        };
+        let Some(title) = as_text(item.get("title")) else {
+            continue;
+        };
+        let Some(company) = as_text(item.get("company_name")) else {
+            continue;
+        };
+        let Some(url) = as_text(item.get("url")) else {
+            continue;
+        };
+        let description = item
+            .get("description")
+            .and_then(|v| v.as_str())
+            .map(html_to_text)
+            .map(|d| truncate(&d, MAX_DESCRIPTION_CHARS));
+        out.push(NormalizedJob {
+            source: "remotive".into(),
+            external_id: id,
+            company,
+            title,
+            location: non_empty(as_text(item.get("candidate_required_location"))),
+            remote: Some(true),
+            salary: non_empty(as_text(item.get("salary"))),
+            url,
+            description,
+            posted_at: non_empty(as_text(item.get("publication_date"))),
+            collected_from: None,
+        });
+    }
+    Ok(out)
+}
+
+/// We Work Remotely RSS: keyless, one item per posting.
+pub async fn fetch_weworkremotely(client: &Client, limit: u32) -> AppResult<Vec<NormalizedJob>> {
+    let xml = fetch_text(
+        client,
+        "https://weworkremotely.com/categories/remote-programming-jobs.rss",
+    )
+    .await?;
+    let item_re = Regex::new(r"(?s)<item>(.*?)</item>").map_err(|e| AppError(e.to_string()))?;
+    let mut out = Vec::new();
+
+    for capture in item_re.captures_iter(&xml) {
+        if out.len() >= limit as usize {
+            break;
+        }
+        let block = capture.get(1).map(|m| m.as_str()).unwrap_or_default();
+        let Some(raw_title) = rss_field(block, "title") else {
+            continue;
+        };
+        let Some(url) = rss_field(block, "link") else {
+            continue;
+        };
+        let (company, title) = match raw_title.split_once(':') {
+            Some((company, title)) if !title.trim().is_empty() => {
+                (company.trim().to_string(), title.trim().to_string())
+            }
+            _ => ("We Work Remotely".to_string(), raw_title.clone()),
+        };
+        let description = rss_field(block, "description")
+            .map(|raw| html_to_text(&raw))
+            .map(|d| truncate(&d, MAX_DESCRIPTION_CHARS));
+        let posted_at = rss_field(block, "pubDate").and_then(|raw| {
+            DateTime::parse_from_rfc2822(&raw)
+                .ok()
+                .map(|date| date.with_timezone(&Utc).to_rfc3339())
+        });
+        out.push(NormalizedJob {
+            source: "weworkremotely".into(),
+            external_id: url.clone(),
+            company,
+            title,
+            location: non_empty(rss_field(block, "region")),
+            remote: Some(true),
+            salary: None,
+            url,
+            description,
+            posted_at,
+            collected_from: None,
+        });
+    }
+    Ok(out)
+}
+
+fn rss_field(block: &str, tag: &str) -> Option<String> {
+    let open = format!("<{tag}>");
+    let close = format!("</{tag}>");
+    let start = block.find(&open)? + open.len();
+    let rest = &block[start..];
+    let end = rest.find(&close)?;
+    let raw = rest[..end].trim();
+    let raw = raw
+        .strip_prefix("<![CDATA[")
+        .and_then(|value| value.strip_suffix("]]>"))
+        .unwrap_or(raw);
+    non_empty(Some(html_to_text(raw)))
+}
+
+/// Jobicy: keyless remote-job API.
+pub async fn fetch_jobicy(client: &Client, limit: u32) -> AppResult<Vec<NormalizedJob>> {
+    let url = format!("https://jobicy.com/api/v2/remote-jobs?count={limit}");
+    let json = fetch_json(client, &url).await?;
+    let jobs = json
+        .get("jobs")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+
+    let mut out = Vec::new();
+    for item in jobs.iter().take(limit as usize) {
+        let Some(id) = item.get("id").map(|value| value.to_string()) else {
+            continue;
+        };
+        let Some(title) = as_text(item.get("jobTitle")) else {
+            continue;
+        };
+        let Some(company) = as_text(item.get("companyName")) else {
+            continue;
+        };
+        let Some(url) = as_text(item.get("url")) else {
+            continue;
+        };
+        let description = item
+            .get("jobDescription")
+            .and_then(|v| v.as_str())
+            .map(html_to_text)
+            .map(|d| truncate(&d, MAX_DESCRIPTION_CHARS));
+        out.push(NormalizedJob {
+            source: "jobicy".into(),
+            external_id: id,
+            company,
+            title,
+            location: non_empty(as_text(item.get("jobGeo"))),
+            remote: Some(true),
+            salary: None,
+            url,
+            description,
+            posted_at: non_empty(as_text(item.get("pubDate"))),
+            collected_from: None,
+        });
+    }
+    Ok(out)
+}
+
+// -------------------------------------------------------------- direct boards
+
+/// Lever board: `https://api.lever.co/v0/postings/{slug}?mode=json`.
+pub async fn fetch_lever(client: &Client, slug: &str, limit: u32) -> AppResult<Vec<NormalizedJob>> {
+    let url = format!("https://api.lever.co/v0/postings/{slug}?mode=json");
+    let json = fetch_json(client, &url).await?;
+    let jobs = json
+        .as_array()
+        .cloned()
+        .ok_or_else(|| AppError(format!("resposta inesperada da Lever para {slug}")))?;
+    let company = humanize_slug(slug);
+
+    let mut out = Vec::new();
+    for item in jobs.iter().take(limit as usize) {
+        let Some(id) = as_text(item.get("id")) else {
+            continue;
+        };
+        let Some(title) = as_text(item.get("text")) else {
+            continue;
+        };
+        let location = item
+            .get("categories")
+            .and_then(|c| c.get("location"))
+            .and_then(|v| v.as_str())
+            .map(|value| value.to_string());
+        let remote = item
+            .get("workplaceType")
+            .and_then(|v| v.as_str())
+            .map(|value| value.eq_ignore_ascii_case("remote"))
+            .or_else(|| {
+                location.as_deref().map(|value| {
+                    let lower = value.to_lowercase();
+                    lower.contains("remote") || lower.contains("remoto")
+                })
+            });
+        let description = item
+            .get("descriptionPlain")
+            .and_then(|v| v.as_str())
+            .map(|value| truncate(value, MAX_DESCRIPTION_CHARS));
+        let posted_at = item
+            .get("createdAt")
+            .and_then(|v| v.as_i64())
+            .and_then(DateTime::<Utc>::from_timestamp_millis)
+            .map(|date| date.to_rfc3339());
+        let url = as_text(item.get("hostedUrl"))
+            .unwrap_or_else(|| format!("https://jobs.lever.co/{slug}/{id}"));
+        out.push(NormalizedJob {
+            source: "lever".into(),
+            external_id: id,
+            company: company.clone(),
+            title,
+            location: non_empty(location),
+            remote,
+            salary: None,
+            url,
+            description,
+            posted_at,
+            collected_from: None,
+        });
+    }
+    Ok(out)
+}
+
+/// Workable widget API: `https://apply.workable.com/api/v1/widget/accounts/{slug}?details=true`.
+pub async fn fetch_workable(
+    client: &Client,
+    slug: &str,
+    limit: u32,
+) -> AppResult<Vec<NormalizedJob>> {
+    let url = format!("https://apply.workable.com/api/v1/widget/accounts/{slug}?details=true");
+    let json = fetch_json(client, &url).await?;
+    let company = non_empty(as_text(json.get("name"))).unwrap_or_else(|| humanize_slug(slug));
+    let jobs = json
+        .get("jobs")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+
+    let mut out = Vec::new();
+    for item in jobs.iter().take(limit as usize) {
+        let Some(id) = as_text(item.get("shortcode")) else {
+            continue;
+        };
+        let Some(title) = as_text(item.get("title")) else {
+            continue;
+        };
+        let Some(url) = as_text(item.get("url")) else {
+            continue;
+        };
+        let city = as_text(item.get("city"));
+        let country = as_text(item.get("country"));
+        let location = match (city, country) {
+            (Some(city), Some(country)) => Some(format!("{city}, {country}")),
+            (Some(city), None) => Some(city),
+            (None, Some(country)) => Some(country),
+            _ => None,
+        };
+        let description = item
+            .get("description")
+            .and_then(|v| v.as_str())
+            .map(html_to_text)
+            .map(|d| truncate(&d, MAX_DESCRIPTION_CHARS));
+        let posted_at = as_text(item.get("published_on"))
+            .or_else(|| as_text(item.get("created_at")))
+            .and_then(|value| {
+                chrono::NaiveDate::parse_from_str(&value, "%Y-%m-%d")
+                    .ok()
+                    .and_then(|date| date.and_hms_opt(12, 0, 0))
+                    .map(|date| Utc.from_utc_datetime(&date).to_rfc3339())
+            });
+        out.push(NormalizedJob {
+            source: "workable".into(),
+            external_id: id,
+            company: company.clone(),
+            title,
+            location,
+            remote: item.get("telecommuting").and_then(|v| v.as_bool()),
+            salary: None,
+            url,
+            description,
+            posted_at,
+            collected_from: None,
+        });
+    }
+    Ok(out)
+}
+
+/// Slug guesses for "add company by name" (Lever/Workable/Ashby/Greenhouse).
+pub fn slug_candidates(name: &str) -> Vec<String> {
+    let cleaned: String = name
+        .trim()
+        .to_lowercase()
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() {
+                c
+            } else if c.is_whitespace() || c == '-' || c == '_' {
+                '-'
+            } else {
+                '\0'
+            }
+        })
+        .filter(|c| *c != '\0')
+        .collect();
+    let hyphen = cleaned
+        .split('-')
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    let compact: String = hyphen.chars().filter(|c| *c != '-').collect();
+    let mut out = vec![hyphen];
+    if !compact.is_empty() && !out.contains(&compact) {
+        out.push(compact);
+    }
+    out.retain(|value| !value.is_empty());
+    out
+}
+
 /// Stable, short identifier so the same posting always maps to the same row.
 pub fn job_id(source: &str, external_id: &str) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
@@ -243,8 +563,8 @@ pub fn job_id(source: &str, external_id: &str) -> String {
 /// Same posting found on several sources or regions: direct boards win over aggregators.
 fn source_priority(source: &str) -> u8 {
     match source {
-        "greenhouse" | "ashby" => 0,
-        "remoteok" => 2,
+        "greenhouse" | "ashby" | "lever" | "workable" => 0,
+        "remotive" | "jobicy" | "weworkremotely" | "remoteok" => 2,
         _ => 1,
     }
 }
@@ -739,6 +1059,18 @@ pub fn dedupe(jobs: Vec<NormalizedJob>) -> Vec<NormalizedJob> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slug_candidates_handle_spaces_and_punctuation() {
+        assert_eq!(
+            slug_candidates("Hugging Face"),
+            vec!["hugging-face", "huggingface"]
+        );
+        assert_eq!(
+            slug_candidates("We Work Remotely, Inc."),
+            vec!["we-work-remotely-inc", "weworkremotelyinc"]
+        );
+    }
 
     #[test]
     fn percent_encodes_terms() {

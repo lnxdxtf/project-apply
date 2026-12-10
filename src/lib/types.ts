@@ -110,10 +110,20 @@ export interface WorkerStatus {
 export interface SourcesSettings {
   ashby: string[];
   greenhouse: string[];
+  lever: string[];
+  workable: string[];
   remoteok: boolean;
+  remotive: boolean;
+  weworkremotely: boolean;
+  jobicy: boolean;
   gupy_terms: string[];
   programathor: boolean;
   himalayas: boolean;
+}
+
+export interface DetectedBoard {
+  source: 'ashby' | 'greenhouse' | 'lever' | 'workable';
+  slug: string;
 }
 
 export interface ScheduleSettings {

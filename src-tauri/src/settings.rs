@@ -137,7 +137,15 @@ pub struct Sources {
     pub ashby: Vec<String>,
     /// Greenhouse board tokens, e.g. "gitlab"
     pub greenhouse: Vec<String>,
+    /// Lever board slugs, e.g. "supermove" -> https://jobs.lever.co/supermove
+    pub lever: Vec<String>,
+    /// Workable account slugs, e.g. "huggingface"
+    pub workable: Vec<String>,
     pub remoteok: bool,
+    /// Keyless remote-job feeds.
+    pub remotive: bool,
+    pub weworkremotely: bool,
+    pub jobicy: bool,
     /// Search terms used against the public Gupy portal (Brazil's largest ATS).
     /// Empty disables the source.
     pub gupy_terms: Vec<String>,
@@ -150,7 +158,22 @@ impl Default for Sources {
         Self {
             ashby: vec!["linear".into(), "ramp".into()],
             greenhouse: vec!["gitlab".into(), "coinbase".into()],
+            lever: vec![
+                "supermove".into(),
+                "nava".into(),
+                "bluecoding".into(),
+                "traackr".into(),
+                "voltus".into(),
+            ],
+            workable: vec![
+                "huggingface".into(),
+                "datavisor-jobs".into(),
+                "performyard".into(),
+            ],
             remoteok: true,
+            remotive: true,
+            weworkremotely: true,
+            jobicy: true,
             gupy_terms: vec![
                 "desenvolvedor".into(),
                 "engenheiro de software".into(),

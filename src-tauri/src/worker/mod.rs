@@ -431,7 +431,12 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
 enum SourceKind {
     Ashby(String),
     Greenhouse(String),
+    Lever(String),
+    Workable(String),
     RemoteOk,
+    Remotive,
+    WeWorkRemotely,
+    Jobicy,
     Gupy(String),
     Programathor,
     Himalayas,
@@ -451,8 +456,32 @@ fn planned_sources(settings: &crate::settings::Settings) -> Vec<(String, SourceK
             SourceKind::Greenhouse(token.clone()),
         ));
     }
+    for slug in &settings.sources.lever {
+        let slug = slug.trim();
+        if !slug.is_empty() {
+            planned.push((format!("lever:{slug}"), SourceKind::Lever(slug.to_string())));
+        }
+    }
+    for slug in &settings.sources.workable {
+        let slug = slug.trim();
+        if !slug.is_empty() {
+            planned.push((
+                format!("workable:{slug}"),
+                SourceKind::Workable(slug.to_string()),
+            ));
+        }
+    }
     if settings.sources.remoteok {
         planned.push(("remoteok".into(), SourceKind::RemoteOk));
+    }
+    if settings.sources.remotive {
+        planned.push(("remotive".into(), SourceKind::Remotive));
+    }
+    if settings.sources.weworkremotely {
+        planned.push(("weworkremotely".into(), SourceKind::WeWorkRemotely));
+    }
+    if settings.sources.jobicy {
+        planned.push(("jobicy".into(), SourceKind::Jobicy));
     }
     for term in &settings.sources.gupy_terms {
         let term = term.trim();
@@ -528,9 +557,31 @@ async fn run_discovery_inner(app: &AppHandle, state: &Arc<AppState>) -> AppResul
     let db = &state.db;
     let settings = db.get_settings()?;
     let profile = db.get_profile()?;
+    let scope = "search:ddg";
+
+    // A previous block survives restarts: honour it before starting a run.
+    if let Ok(Some(until)) = db.get_meta("search_cooldown_until") {
+        if let Ok(parsed) = DateTime::parse_from_rfc3339(&until) {
+            let timestamp = parsed.with_timezone(&Utc).timestamp();
+            if timestamp > Utc::now().timestamp() {
+                search::restore_cooldown(timestamp);
+            }
+        }
+    }
+    if let Some(reason) = search::cooling_down() {
+        log(
+            app,
+            db,
+            "warn",
+            scope,
+            format!("discovery skipped — {reason}"),
+            None,
+        );
+        return Ok(());
+    }
+
     let run_id = db.start_run("discovery")?;
     let started_at = Utc::now().to_rfc3339();
-    let scope = "search:ddg";
 
     log_run(
         app,
@@ -563,6 +614,7 @@ async fn run_discovery_inner(app: &AppHandle, state: &Arc<AppState>) -> AppResul
     let mut notifiable: Vec<Job> = Vec::new();
     match search::discover(&client, &settings.search).await {
         Ok(jobs) => {
+            let _ = db.set_meta("search_cooldown_until", "");
             let found = jobs.len() as u32;
             summary.fetched = found;
             for normalized in jobs {
@@ -598,7 +650,17 @@ async fn run_discovery_inner(app: &AppHandle, state: &Arc<AppState>) -> AppResul
         }
         Err(err) => {
             let message = err.to_string();
-            let cooling = message.contains("cooling down");
+            let cooling = message.contains("cooling down")
+                || message.contains("on cooldown")
+                || message.contains("blocked");
+            if cooling {
+                let until = search::cooldown_until();
+                if until > Utc::now().timestamp() {
+                    if let Some(date) = DateTime::<Utc>::from_timestamp(until, 0) {
+                        let _ = db.set_meta("search_cooldown_until", &date.to_rfc3339());
+                    }
+                }
+            }
             if !cooling {
                 summary.errors += 1;
             }
@@ -608,7 +670,11 @@ async fn run_discovery_inner(app: &AppHandle, state: &Arc<AppState>) -> AppResul
                 run_id,
                 if cooling { "warn" } else { "error" },
                 scope,
-                "discovery failed",
+                if cooling {
+                    "discovery skipped — provider cooling down"
+                } else {
+                    "discovery failed"
+                },
                 Some(&message),
             );
         }
@@ -678,11 +744,43 @@ async fn fetch_source(
                 .map_err(|e| e.to_string());
             (label, result)
         }
+        SourceKind::Lever(slug) => {
+            let label = format!("lever:{slug}");
+            let result = fetch_with_retry!(sources::fetch_lever(&client, &slug, limit))
+                .map(|jobs| sources::dedupe(jobs))
+                .map_err(|e| e.to_string());
+            (label, result)
+        }
+        SourceKind::Workable(slug) => {
+            let label = format!("workable:{slug}");
+            let result = fetch_with_retry!(sources::fetch_workable(&client, &slug, limit))
+                .map(|jobs| sources::dedupe(jobs))
+                .map_err(|e| e.to_string());
+            (label, result)
+        }
         SourceKind::RemoteOk => {
             let result = fetch_with_retry!(sources::fetch_remoteok(&client, limit))
                 .map(|jobs| sources::dedupe(jobs))
                 .map_err(|e| e.to_string());
             ("remoteok".to_string(), result)
+        }
+        SourceKind::Remotive => {
+            let result = fetch_with_retry!(sources::fetch_remotive(&client, limit))
+                .map(|jobs| sources::dedupe(jobs))
+                .map_err(|e| e.to_string());
+            ("remotive".to_string(), result)
+        }
+        SourceKind::WeWorkRemotely => {
+            let result = fetch_with_retry!(sources::fetch_weworkremotely(&client, limit))
+                .map(|jobs| sources::dedupe(jobs))
+                .map_err(|e| e.to_string());
+            ("weworkremotely".to_string(), result)
+        }
+        SourceKind::Jobicy => {
+            let result = fetch_with_retry!(sources::fetch_jobicy(&client, limit))
+                .map(|jobs| sources::dedupe(jobs))
+                .map_err(|e| e.to_string());
+            ("jobicy".to_string(), result)
         }
         SourceKind::Gupy(term) => {
             let label = format!("gupy:{term}");
@@ -744,7 +842,11 @@ fn play_notification_sound(app: &AppHandle) {
     const SND_ASYNC: u32 = 0x0001;
     const SND_FILENAME: u32 = 0x0002_0000;
     unsafe {
-        PlaySoundW(wide.as_ptr(), std::ptr::null_mut(), SND_ASYNC | SND_FILENAME);
+        PlaySoundW(
+            wide.as_ptr(),
+            std::ptr::null_mut(),
+            SND_ASYNC | SND_FILENAME,
+        );
     }
 }
 

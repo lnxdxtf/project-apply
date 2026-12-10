@@ -199,6 +199,7 @@ pub fn run() {
             commands::run_cycle_now,
             commands::run_discovery_now,
             commands::test_notification,
+            commands::detect_company,
             commands::clear_jobs,
             commands::get_status,
             commands::get_runs,

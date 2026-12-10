@@ -222,6 +222,14 @@ try {
   await cdp.click(byTestId('source-all'));
   await Bun.sleep(500);
   check('source filter resets to all', (await cdp.count('[data-testid^="job-row-"]')) === allRows);
+  check(
+    'new sources appear in the filter',
+    (await cdp.count(byTestId('source-lever'))) === 1 &&
+      (await cdp.count(byTestId('source-workable'))) === 1 &&
+      (await cdp.count(byTestId('source-remotive'))) === 1 &&
+      (await cdp.count(byTestId('source-weworkremotely'))) === 1 &&
+      (await cdp.count(byTestId('source-jobicy'))) === 1
+  );
 
   await cdp.click(byTestId('date-24h'));
   await Bun.sleep(500);
@@ -461,6 +469,15 @@ try {
   await cdp.click(byTestId('nav-settings'));
   await cdp.waitForSelector(byTestId('view-settings'));
   check('settings view mounts', (await cdp.count(byTestId('view-settings'))) === 1);
+  check(
+    'new feeds and boards render',
+    (await cdp.count(byTestId('remotive-toggle'))) === 1 &&
+      (await cdp.count(byTestId('weworkremotely-toggle'))) === 1 &&
+      (await cdp.count(byTestId('jobicy-toggle'))) === 1 &&
+      (await cdp.count(byTestId('lever-add'))) === 1 &&
+      (await cdp.count(byTestId('workable-add'))) === 1 &&
+      (await cdp.count(byTestId('company-detect'))) === 1
+  );
   check('scoring section renders', (await cdp.count(byTestId('section-scoring'))) === 1);
   check('background section renders', (await cdp.count(byTestId('section-background'))) === 1);
   check(

@@ -58,7 +58,12 @@ const defaultSettings = (): Settings => ({
   sources: {
     ashby: ['linear', 'ramp'],
     greenhouse: ['gitlab', 'coinbase'],
+    lever: ['supermove', 'bluecoding'],
+    workable: ['huggingface'],
     remoteok: true,
+    remotive: true,
+    weworkremotely: true,
+    jobicy: true,
     gupy_terms: ['desenvolvedor', 'engenheiro de software', 'backend', 'frontend'],
     programathor: true,
     himalayas: true,
