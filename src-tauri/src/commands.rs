@@ -224,6 +224,12 @@ pub async fn run_discovery_now(app: AppHandle, state: State<'_, Arc<AppState>>) 
 }
 
 #[tauri::command]
+pub async fn test_notification(app: AppHandle) -> AppResult<()> {
+    worker::send_test_notification(&app);
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn clear_jobs(app: AppHandle, state: State<'_, Arc<AppState>>) -> AppResult<i64> {
     let removed = state.db.clear_jobs()?;
     worker::log(

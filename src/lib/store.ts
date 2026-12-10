@@ -157,14 +157,17 @@ export async function refreshNewSince() {
 
 export async function markNewSinceSeen() {
   const now = new Date().toISOString();
+  const wasFiltered = Boolean(state.query.new_since);
+  if (wasFiltered) {
+    restoreQuery(queryBeforeNewSince);
+    queryBeforeNewSince = null;
+  }
   state.newSinceAt = now;
   state.newSinceCount = 0;
-  const filtered = Boolean(state.query.new_since);
-  delete state.query.new_since;
   if (!IS_TAURI) {
     demo.lastVisitAt = now;
     persistDemo(demo);
-    if (filtered) await refreshJobs();
+    if (wasFiltered) await refreshJobs();
     return;
   }
   try {
@@ -172,12 +175,40 @@ export async function markNewSinceSeen() {
   } catch (err) {
     notify('error', String(err));
   }
-  if (filtered) await refreshJobs();
+  if (wasFiltered) await refreshJobs();
+}
+
+let queryBeforeNewSince: JobsQuery | null = null;
+
+/** Back to the view that was active before the "discovered" filter. */
+function restoreQuery(snapshot: JobsQuery | null) {
+  delete state.query.new_since;
+  if (!snapshot) return;
+  Object.assign(state.query, snapshot);
+  delete state.query.new_since;
 }
 
 export async function toggleNewSince() {
-  if (state.query.new_since) delete state.query.new_since;
-  else if (state.newSinceAt) state.query.new_since = state.newSinceAt;
+  if (state.query.new_since) {
+    restoreQuery(queryBeforeNewSince);
+    queryBeforeNewSince = null;
+  } else if (state.newSinceAt) {
+    // Isolated view: only the discovered batch, ignoring every other filter.
+    queryBeforeNewSince = { ...state.query };
+    Object.assign(state.query, {
+      status: 'all',
+      min_score: 0,
+      search: '',
+      sort: 'newest',
+      sources: [],
+      days: null,
+      remote_only: false,
+      min_coverage: undefined,
+      max_gaps: undefined,
+      offset: 0,
+      new_since: state.newSinceAt,
+    });
+  }
   await refreshJobs();
 }
 
@@ -421,6 +452,19 @@ export async function runDiscovery() {
     await api.runDiscoveryNow();
     notify('info', 'Discovery started. Watch the logs.');
     await refreshStatus();
+  } catch (err) {
+    notify('error', String(err));
+  }
+}
+
+export async function testNotification() {
+  if (!IS_TAURI) {
+    notify('info', 'The test notification needs the desktop app.');
+    return;
+  }
+  try {
+    await api.testNotification();
+    notify('info', 'Test notification sent.');
   } catch (err) {
     notify('error', String(err));
   }

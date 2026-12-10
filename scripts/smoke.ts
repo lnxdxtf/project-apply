@@ -120,8 +120,28 @@ try {
   const newBanner = ((await cdp.text(byTestId('new-since-banner'))) ?? '').replace(/\s+/g, ' ').trim();
   check(
     'new since banner renders',
-    (await cdp.count(byTestId('new-since-banner'))) === 1 && newBanner.includes('4 NEW SINCE'),
+    (await cdp.count(byTestId('new-since-banner'))) === 1 &&
+      newBanner.includes('4 ROLES DISCOVERED'),
     newBanner
+  );
+  await cdp.click(byTestId('new-since-toggle'));
+  await Bun.sleep(600);
+  check(
+    'discovered view isolates the new rows',
+    (await cdp.count('[data-testid^="job-row-"]')) === 4,
+    `${await cdp.count('[data-testid^="job-row-"]')} rows`
+  );
+  check(
+    'discovered view selects all statuses',
+    (await cdp.eval<string>(`document.querySelector('[data-testid="filter-all"]').className`)).includes(
+      'text-lime'
+    )
+  );
+  await cdp.click(byTestId('new-since-toggle'));
+  await Bun.sleep(600);
+  check(
+    'clearing the discovered view restores the previous filters',
+    (await cdp.count('[data-testid^="job-row-"]')) === 2
   );
   await cdp.click(byTestId('new-since-seen'));
   await Bun.sleep(600);
@@ -457,6 +477,7 @@ try {
   );
   await cdp.click(byTestId('notifications-toggle'));
   await Bun.sleep(150);
+  check('test notification button renders', (await cdp.count(byTestId('test-notification'))) === 1);
   const roleWeight = await cdp.eval<string>(
     `document.querySelector('[data-testid="weight-role"]').value`
   );

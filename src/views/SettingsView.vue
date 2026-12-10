@@ -1,7 +1,7 @@
 ﻿<script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
 
-import { clearJobs, clearLogs, rescoreAll, runDiscovery, saveSettings, splitList, state } from '../lib/store';
+import { clearJobs, clearLogs, rescoreAll, runDiscovery, saveSettings, splitList, state, testNotification } from '../lib/store';
 import type { Settings } from '../lib/types';
 
 const deleteConfirm = ref('');
@@ -796,6 +796,14 @@ async function save() {
             />
           </label>
         </div>
+        <button
+          type="button"
+          class="dk-btn self-start"
+          data-testid="test-notification"
+          @click="testNotification"
+        >
+          TEST NOTIFICATION
+        </button>
       </div>
 
       <div class="flex items-center justify-between gap-4 border border-white/8 bg-surface p-4">

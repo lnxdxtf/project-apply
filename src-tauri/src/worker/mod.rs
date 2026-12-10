@@ -11,7 +11,7 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use futures::stream::{FuturesUnordered, StreamExt};
 use serde_json::Value;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::AppState;
 use crate::db::Db;
@@ -361,7 +361,7 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
 
         let mut parts = vec![format!("{fetched} job(s) read")];
         if inserted > 0 {
-            parts.push(format!("{inserted} new"));
+            parts.push(format!("{inserted} discovered"));
         }
         if updated > 0 {
             parts.push(format!("{updated} known"));
@@ -415,7 +415,7 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
         level,
         header_scope,
         format!(
-            "run #{run_id} finished · {} fetched · {} new · {} filtered · {} error(s)",
+            "run #{run_id} finished · {} fetched · {} discovered · {} filtered · {} error(s)",
             summary.fetched, summary.inserted, summary.filtered_out, summary.errors
         ),
         failure_text.as_deref(),
@@ -590,7 +590,7 @@ async fn run_discovery_inner(app: &AppHandle, state: &Arc<AppState>) -> AppResul
                 if summary.errors > 0 { "warn" } else { "ok" },
                 scope,
                 format!(
-                    "{} posting(s) extracted · {} new · {} filtered",
+                    "{} posting(s) extracted · {} discovered · {} filtered",
                     found, summary.inserted, summary.filtered_out
                 ),
                 None,
@@ -713,6 +713,55 @@ async fn fetch_source(
     }
 }
 
+const NOTIFICATION_WAV: &[u8] = include_bytes!("../../assets/notification.wav");
+
+/// Windows toasts only accept system sound names, so the custom WAV is played
+/// by the app itself (async) whenever a notification is shown.
+#[cfg(windows)]
+fn play_notification_sound(app: &AppHandle) {
+    use std::os::windows::ffi::OsStrExt;
+
+    #[link(name = "winmm")]
+    unsafe extern "system" {
+        fn PlaySoundW(sound: *const u16, module: *mut std::ffi::c_void, flags: u32) -> i32;
+    }
+
+    let Ok(dir) = app.path().app_data_dir() else {
+        return;
+    };
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let path = dir.join("notification.wav");
+    if !path.exists() && std::fs::write(&path, NOTIFICATION_WAV).is_err() {
+        return;
+    }
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    const SND_ASYNC: u32 = 0x0001;
+    const SND_FILENAME: u32 = 0x0002_0000;
+    unsafe {
+        PlaySoundW(wide.as_ptr(), std::ptr::null_mut(), SND_ASYNC | SND_FILENAME);
+    }
+}
+
+#[cfg(not(windows))]
+fn play_notification_sound(_app: &AppHandle) {}
+
+pub fn send_test_notification(app: &AppHandle) {
+    use tauri_plugin_notification::NotificationExt;
+    let _ = app
+        .notification()
+        .builder()
+        .title("Project Apply")
+        .body("Notifications are working — this is the test sound.")
+        .show();
+    play_notification_sound(app);
+}
+
 fn send_notifications(
     app: &AppHandle,
     db: &Db,
@@ -761,7 +810,7 @@ fn send_notifications(
     if let Err(err) = app
         .notification()
         .builder()
-        .title(format!("{total} new role(s) for you"))
+        .title(format!("{total} role(s) discovered"))
         .body(body)
         .show()
     {
@@ -774,6 +823,7 @@ fn send_notifications(
             None,
         );
     }
+    play_notification_sound(app);
 }
 
 struct PersistOutcome {

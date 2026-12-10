@@ -397,7 +397,7 @@ impl Db {
         if let Some(days) = query.days.filter(|d| *d > 0) {
             // posted_at is RFC 3339 (may carry an offset), so compare via julianday.
             sql.push_str(
-                " AND julianday(coalesce(posted_at, last_seen_at)) >= julianday('now', ?)",
+                " AND julianday(coalesce(posted_at, first_seen_at)) >= julianday('now', ?)",
             );
             args.push(Value::Text(format!("-{days} days")));
         }
@@ -412,8 +412,12 @@ impl Db {
 
         // `id` keeps pagination stable when score/last_seen_at are tied.
         sql.push_str(match query.sort.as_deref() {
-            Some("newest") => " ORDER BY last_seen_at DESC, score DESC, id ASC",
-            Some("oldest") => " ORDER BY last_seen_at ASC, score ASC, id ASC",
+            Some("newest") => {
+                " ORDER BY julianday(coalesce(posted_at, first_seen_at)) DESC, id ASC"
+            }
+            Some("oldest") => {
+                " ORDER BY julianday(coalesce(posted_at, first_seen_at)) ASC, id ASC"
+            }
             Some("score_asc") => " ORDER BY score ASC, last_seen_at DESC, id ASC",
             Some("coverage") => {
                 " ORDER BY CAST(json_extract(match_data, '$.coverage') AS REAL) DESC, \

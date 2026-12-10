@@ -144,9 +144,16 @@ histórico de logs. Perfil e configurações são preservados.
 - **Launch at login** (Settings → 06 BACKGROUND, default ligado): inicia direto na bandeja com
   `--hidden`, sem abrir a janela.
 - **Desktop notifications**: quando um ciclo insere vaga acima do score/coverage mínimos, envia
-  uma notificação agregada (até 3 vagas). Só funciona com o app aberto/na bandeja.
-- **Novas desde a última visita**: banner `N NEW SINCE YOUR LAST VISIT` com `SHOW` (filtra a
-  lista) e `MARK SEEN` (zera o contador e grava a visita). O timestamp fica em `meta.last_visit_at`.
+  uma notificação agregada (`N role(s) discovered`, até 3 vagas) e toca o
+  `notification.wav` pelo próprio app. Só funciona com o app aberto/na bandeja. O botão
+  **TEST NOTIFICATION** (Settings → 06) valida som e toast.
+- **Ícone da notificação**: o plugin do Tauri só registra o AppUserModelID fora de
+  `target/debug|release`. Rodando o app **instalado** (NSIS), o toast usa o ícone do app; o exe
+  de desenvolvimento mostra o ícone genérico do PowerShell.
+- **Descobertas desde a última visita**: banner `+N ROLES DISCOVERED SINCE YOUR LAST VISIT`
+  (baseado em `first_seen_at`, ou seja, o que o worker achou). `SHOW` entra em uma view isolada
+  (status ALL, sem outros filtros) e `CLEAR` restaura a view anterior; `MARK SEEN` zera e grava
+  a visita em `meta.last_visit_at`.
 
 Boards grandes (Greenhouse ~3,6 MB) fazem retry automático com backoff e timeout de 60s.
 
@@ -202,6 +209,8 @@ use as regras em Settings e salve — o app rescoreia e atualiza os cards.
 - Rodapé: `150 LOADED OF 510 · SORT: SCORE ↓`.
 - Filtros de visualização: status, score mínimo, **gaps ≤ N**, **cobertura ≥ X%**, data, fontes,
   keywords, busca e remote-only. O sort inclui `COVERAGE ↓` (melhor stack primeiro).
+- `NEWEST`/`OLDEST` usam `posted_at` (fallback `first_seen_at`), e a coluna de idade mostra a
+  mesma data — nada de ordenar por `last_seen_at` (que muda a cada ciclo).
 - A ordenação inclui `id` como desempate para a paginação não duplicar linhas com score igual.
 - Mudar filtro/busca/ordenação reseta para a primeira página e volta ao topo.
 

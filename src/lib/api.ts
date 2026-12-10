@@ -41,6 +41,7 @@ export const api = {
     call<Profile>('update_profile', { profile }),
   runCycleNow: () => call<void>('run_cycle_now'),
   runDiscoveryNow: () => call<void>('run_discovery_now'),
+  testNotification: () => call<void>('test_notification'),
   getStatus: () => call<WorkerStatus>('get_status'),
   getRuns: (limit = 20) => call<RunSummary[]>('get_runs', { limit }),
   rescoreAll: () => call<number>('rescore_all'),

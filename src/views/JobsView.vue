@@ -102,7 +102,7 @@ watch(
     >
       <span class="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.1em] text-lime">
         <span class="pulse-dot" aria-hidden="true"></span>
-        {{ fmtNumber(state.newSinceCount) }} NEW SINCE YOUR LAST VISIT
+        +{{ fmtNumber(state.newSinceCount) }} ROLES DISCOVERED SINCE YOUR LAST VISIT
       </span>
       <span class="flex gap-2">
         <button type="button" class="dk-btn" data-testid="new-since-toggle" @click="toggleNewSince">

@@ -295,7 +295,7 @@ function restore() {
       <span
         class="text-right font-mono text-[10.5px] max-[900px]:hidden"
         :class="isFiltered ? 'text-white/75' : 'text-dim'"
-        >{{ timeAgo(job.posted_at ?? job.last_seen_at) }}</span
+        >{{ timeAgo(job.posted_at ?? job.first_seen_at) }}</span
       >
       <span class="dk-chev" :class="isFiltered ? 'border-white/70' : ''" aria-hidden="true"></span>
 

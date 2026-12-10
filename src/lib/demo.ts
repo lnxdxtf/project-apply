@@ -358,7 +358,7 @@ export function demoListJobs(demo: Demo, query: JobsQuery): Job[] {
     if (maxGaps !== null && (j.match_data?.gap_skills?.length ?? 99) > maxGaps) return false;
     if (sources.length && !sources.includes(j.source)) return false;
     if (cutoff !== null) {
-      const date = new Date(j.posted_at ?? j.last_seen_at).getTime();
+      const date = new Date(j.posted_at ?? j.first_seen_at).getTime();
       if (Number.isNaN(date) || date < cutoff) return false;
     }
     if (search) {
@@ -368,12 +368,13 @@ export function demoListJobs(demo: Demo, query: JobsQuery): Job[] {
     return true;
   });
   const sorted = [...filtered];
+  const postedAt = (job: Job) => new Date(job.posted_at ?? job.first_seen_at).getTime();
   switch (query.sort) {
     case 'newest':
-      sorted.sort((a, b) => b.last_seen_at.localeCompare(a.last_seen_at) || b.score - a.score);
+      sorted.sort((a, b) => postedAt(b) - postedAt(a) || a.id.localeCompare(b.id));
       break;
     case 'oldest':
-      sorted.sort((a, b) => a.last_seen_at.localeCompare(b.last_seen_at) || a.score - b.score);
+      sorted.sort((a, b) => postedAt(a) - postedAt(b) || a.id.localeCompare(b.id));
       break;
     case 'score_asc':
       sorted.sort((a, b) => a.score - b.score || b.last_seen_at.localeCompare(a.last_seen_at));
