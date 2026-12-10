@@ -1,8 +1,8 @@
 ﻿<script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
 
-import { clearJobs, clearLogs, detectCompany, rescoreAll, runDiscovery, saveSettings, splitList, state, testNotification, clearSerpapiKey, saveSerpapiKey, serpapiKeyStatus, testSerpapiKey } from '../lib/store';
-import type { Settings } from '../lib/types';
+import { clearJobs, clearLogs, detectCompany, previewSourceTerms, rescoreAll, runDiscovery, saveSettings, splitList, state, testNotification, clearSerpapiKey, saveSerpapiKey, serpapiKeyStatus, testSerpapiKey } from '../lib/store';
+import type { Settings, SourceTermsPreview } from '../lib/types';
 
 const deleteConfirm = ref('');
 const deletingJobs = ref(false);
@@ -25,14 +25,10 @@ const draft = reactive<Settings>({
     lever: [],
     workable: [],
     wellfound: true,
-    wellfound_terms: [],
-    wellfound_use_global: false,
     remoteok: true,
     remotive: true,
     weworkremotely: true,
     jobicy: true,
-    gupy_terms: [],
-    gupy_use_global: false,
     programathor: true,
     himalayas: true,
   },
@@ -52,8 +48,6 @@ const draft = reactive<Settings>({
     terms: [],
     locations: [],
     query_domains: [],
-    terms_override: [],
-    use_global_terms: true,
     advanced_queries: [],
     domains: [],
     max_pages_per_cycle: 8,
@@ -120,13 +114,19 @@ async function testKey() {
     : 'test failed';
 }
 
+const sourcePreview = ref<SourceTermsPreview | null>(null);
+let previewTimer: ReturnType<typeof setTimeout> | null = null;
+function schedulePreview() {
+  if (previewTimer) clearTimeout(previewTimer);
+  previewTimer = setTimeout(async () => {
+    sourcePreview.value = await previewSourceTerms(draft.search.terms);
+  }, 200);
+}
+watch(() => [...draft.search.terms], schedulePreview, { immediate: true });
+
 const generatedQueries = computed(() => {
   if (draft.search.advanced_queries.length) return draft.search.advanced_queries;
-  const terms = (
-    draft.search.use_global_terms || !draft.search.terms_override.length
-      ? draft.search.terms
-      : draft.search.terms_override
-  )
+  const terms = (sourcePreview.value?.search ?? draft.search.terms)
     .map((term) => term.trim())
     .filter(Boolean);
   if (!terms.length) return [];
@@ -172,8 +172,6 @@ function reset() {
     greenhouse: [...source.sources.greenhouse],
     lever: [...source.sources.lever],
     workable: [...source.sources.workable],
-    wellfound_terms: [...source.sources.wellfound_terms],
-    gupy_terms: [...source.sources.gupy_terms],
   };
   draft.schedule = { ...source.schedule };
   draft.filters = {
@@ -188,7 +186,6 @@ function reset() {
     terms: [...source.search.terms],
     locations: [...source.search.locations],
     query_domains: [...source.search.query_domains],
-    terms_override: [...source.search.terms_override],
     advanced_queries: [...source.search.advanced_queries],
     domains: [...source.search.domains],
   };
@@ -483,7 +480,7 @@ async function save() {
       <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
         <div>
           <b class="block text-[13px] font-medium">Wellfound</b>
-          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">ROLE PAGES + JSON-LD</small>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">ROLE PAGES + JSON-LD · ROLES COME FROM SEARCH TERMS</small>
         </div>
         <div class="flex items-center justify-between gap-4">
           <small class="font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">ENABLED</small>
@@ -496,75 +493,6 @@ async function save() {
             data-testid="wellfound-toggle"
             @click="draft.sources.wellfound = !draft.sources.wellfound"
           ></button>
-        </div>
-        <div class="flex items-center justify-between gap-4">
-          <small class="font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">USE GLOBAL TERMS</small>
-          <button
-            type="button"
-            class="dk-toggle"
-            :class="{ on: draft.sources.wellfound_use_global }"
-            :aria-pressed="draft.sources.wellfound_use_global"
-            aria-label="Wellfound use global terms"
-            data-testid="wellfound-use-global"
-            @click="draft.sources.wellfound_use_global = !draft.sources.wellfound_use_global"
-          ></button>
-        </div>
-        <div class="flex flex-wrap items-center gap-1.5">
-          <button
-            v-for="term in draft.sources.wellfound_terms"
-            :key="term"
-            type="button"
-            class="dk-chip dk-chip-lime"
-            :data-testid="`wellfound-term-${term}`"
-            @click="removeItem(draft.sources.wellfound_terms, term)"
-          >
-            {{ term }} ×
-          </button>
-          <input
-            v-model="addInput.wellfound"
-            class="dk-input w-[150px]"
-            placeholder="+ ROLE"
-            data-testid="wellfound-add"
-            @keyup.enter="addItem('wellfound', draft.sources.wellfound_terms)"
-          />
-        </div>
-      </div>
-
-      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
-        <div>
-          <b class="block text-[13px] font-medium">Gupy terms</b>
-          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">PORTAL PUBLIC SEARCH · BRAZIL · EMPTY DISABLES</small>
-        </div>
-        <div class="flex items-center justify-between gap-4">
-          <small class="font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">USE GLOBAL TERMS</small>
-          <button
-            type="button"
-            class="dk-toggle"
-            :class="{ on: draft.sources.gupy_use_global }"
-            :aria-pressed="draft.sources.gupy_use_global"
-            aria-label="Gupy use global terms"
-            data-testid="gupy-use-global"
-            @click="draft.sources.gupy_use_global = !draft.sources.gupy_use_global"
-          ></button>
-        </div>
-        <div class="flex flex-wrap items-center gap-1.5">
-          <button
-            v-for="term in draft.sources.gupy_terms"
-            :key="term"
-            type="button"
-            class="dk-chip dk-chip-lime"
-            :data-testid="`gupy-term-${term}`"
-            @click="removeItem(draft.sources.gupy_terms, term)"
-          >
-            {{ term }} ×
-          </button>
-          <input
-            v-model="addInput.gupy"
-            class="dk-input w-[130px]"
-            placeholder="+ TERM"
-            data-testid="gupy-add"
-            @keyup.enter="addItem('gupy', draft.sources.gupy_terms)"
-          />
         </div>
       </div>
 
@@ -922,22 +850,11 @@ async function save() {
       </div>
 
       <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
-        <div class="flex items-center justify-between gap-4">
-          <div>
-            <b class="block text-[13px] font-medium">Search terms</b>
-            <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
-              >GLOBAL · USED BY SEARCH, GUPY AND WELLFOUND</small
-            >
-          </div>
-          <button
-            type="button"
-            class="dk-toggle"
-            :class="{ on: draft.search.use_global_terms }"
-            :aria-pressed="draft.search.use_global_terms"
-            aria-label="Search use global terms"
-            data-testid="search-use-global"
-            @click="draft.search.use_global_terms = !draft.search.use_global_terms"
-          ></button>
+        <div>
+          <b class="block text-[13px] font-medium">Search terms</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
+            >ONE LIST · TRANSLATED PER SOURCE (SEARCH, GUPY, WELLFOUND, REMOTEOK)</small
+          >
         </div>
         <div class="flex flex-wrap items-center gap-1.5">
           <button
@@ -958,30 +875,30 @@ async function save() {
             @keyup.enter="addItem('term', draft.search.terms)"
           />
         </div>
-        <div
-          v-if="!draft.search.use_global_terms"
-          class="flex flex-wrap items-center gap-1.5 border-t border-white/8 pt-2"
-        >
-          <small class="w-full font-mono text-[9px] uppercase tracking-[0.06em] text-dim"
-            >SEARCH OVERRIDE</small
-          >
-          <button
-            v-for="term in draft.search.terms_override"
-            :key="term"
-            type="button"
-            class="dk-chip"
-            :data-testid="`search-override-${term}`"
-            @click="removeItem(draft.search.terms_override, term)"
-          >
-            {{ term }} ×
-          </button>
-          <input
-            v-model="addInput.override"
-            class="dk-input w-[130px]"
-            placeholder="+ TERM"
-            data-testid="search-override-add"
-            @keyup.enter="addItem('override', draft.search.terms_override)"
-          />
+        <div class="flex flex-col gap-1 border-t border-white/8 pt-2" data-testid="source-terms-preview">
+          <div v-if="sourcePreview" class="flex flex-col gap-1">
+            <div class="flex gap-2 font-mono text-[10px]">
+              <span class="w-[150px] shrink-0 uppercase tracking-[0.06em] text-dim">GUPY (PT)</span>
+              <span class="min-w-0 break-words text-muted" data-testid="preview-gupy">{{
+                sourcePreview.gupy.join(' · ') || '—'
+              }}</span>
+            </div>
+            <div class="flex gap-2 font-mono text-[10px]">
+              <span class="w-[150px] shrink-0 uppercase tracking-[0.06em] text-dim">WELLFOUND (ROLES)</span>
+              <span class="min-w-0 break-words text-muted" data-testid="preview-wellfound">{{
+                sourcePreview.wellfound.join(' · ') || '—'
+              }}</span>
+            </div>
+            <div class="flex gap-2 font-mono text-[10px]">
+              <span class="w-[150px] shrink-0 uppercase tracking-[0.06em] text-dim">REMOTEOK (TAGS)</span>
+              <span class="min-w-0 break-words text-muted" data-testid="preview-remoteok">{{
+                sourcePreview.remoteok.join(' · ') || '—'
+              }}</span>
+            </div>
+          </div>
+          <p v-else class="m-0 font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">
+            TRANSLATION PREVIEW AVAILABLE IN THE DESKTOP APP
+          </p>
         </div>
       </div>
 

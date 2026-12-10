@@ -24,6 +24,7 @@ import type {
   Profile,
   RunSummary,
   Settings,
+  SourceTermsPreview,
   Stats,
   WorkerStatus,
 } from './types';
@@ -495,6 +496,18 @@ export async function serpapiKeyStatus() {
     return await api.serpapiKeyStatus();
   } catch {
     return false;
+  }
+}
+
+/** Web/demo mode has no Rust dictionary; the Settings preview says so. */
+export async function previewSourceTerms(
+  terms: string[]
+): Promise<SourceTermsPreview | null> {
+  if (!IS_TAURI) return null;
+  try {
+    return await api.previewSourceTerms(terms);
+  } catch {
+    return null;
   }
 }
 

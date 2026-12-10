@@ -8,6 +8,7 @@ import type {
   RunSummary,
   SerpApiStatus,
   Settings,
+  SourceTermsPreview,
   Stats,
   WorkerStatus,
 } from './types';
@@ -49,6 +50,8 @@ export const api = {
   setSerpapiKey: (key: string) => call<void>('set_serpapi_key', { key }),
   clearSerpapiKey: () => call<void>('clear_serpapi_key'),
   testSerpapiKey: () => call<SerpApiStatus>('test_serpapi_key'),
+  previewSourceTerms: (terms: string[]) =>
+    call<SourceTermsPreview>('preview_source_terms', { terms }),
   getStatus: () => call<WorkerStatus>('get_status'),
   getRuns: (limit = 20) => call<RunSummary[]>('get_runs', { limit }),
   rescoreAll: () => call<number>('rescore_all'),

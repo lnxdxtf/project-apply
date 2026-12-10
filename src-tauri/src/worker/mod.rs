@@ -1,4 +1,5 @@
 pub mod sources;
+pub mod terms;
 
 pub mod jsonld;
 pub mod search;
@@ -434,7 +435,7 @@ enum SourceKind {
     Lever(String),
     Workable(String),
     Wellfound(Vec<String>),
-    RemoteOk,
+    RemoteOk(Vec<String>),
     Remotive,
     WeWorkRemotely,
     Jobicy,
@@ -473,7 +474,10 @@ fn planned_sources(settings: &crate::settings::Settings) -> Vec<(String, SourceK
         }
     }
     if settings.sources.remoteok {
-        planned.push(("remoteok".into(), SourceKind::RemoteOk));
+        planned.push((
+            "remoteok".into(),
+            SourceKind::RemoteOk(terms::for_remoteok(&settings.search.terms)),
+        ));
     }
     if settings.sources.remotive {
         planned.push(("remotive".into(), SourceKind::Remotive));
@@ -484,31 +488,13 @@ fn planned_sources(settings: &crate::settings::Settings) -> Vec<(String, SourceK
     if settings.sources.jobicy {
         planned.push(("jobicy".into(), SourceKind::Jobicy));
     }
-    let gupy_terms: &[String] = if settings.sources.gupy_use_global {
-        &settings.search.terms
-    } else {
-        &settings.sources.gupy_terms
-    };
-    for term in gupy_terms {
-        let term = term.trim();
-        if !term.is_empty() {
-            planned.push((format!("gupy:{term}"), SourceKind::Gupy(term.to_string())));
-        }
+    for term in terms::for_gupy(&settings.search.terms) {
+        planned.push((format!("gupy:{term}"), SourceKind::Gupy(term)));
     }
     if settings.sources.wellfound {
-        let wellfound_terms: Vec<String> = if settings.sources.wellfound_use_global {
-            settings
-                .search
-                .terms
-                .iter()
-                .map(|term| sources::role_slug(term))
-                .filter(|term| !term.is_empty())
-                .collect()
-        } else {
-            settings.sources.wellfound_terms.clone()
-        };
-        if !wellfound_terms.is_empty() {
-            planned.push(("wellfound".into(), SourceKind::Wellfound(wellfound_terms)));
+        let roles = terms::for_wellfound(&settings.search.terms);
+        if !roles.is_empty() {
+            planned.push(("wellfound".into(), SourceKind::Wellfound(roles)));
         }
     }
     if settings.sources.programathor {
@@ -820,8 +806,8 @@ async fn fetch_source(
                     .map_err(|e| e.to_string());
             ("wellfound".to_string(), result)
         }
-        SourceKind::RemoteOk => {
-            let result = fetch_with_retry!(sources::fetch_remoteok(&client, limit))
+        SourceKind::RemoteOk(tags) => {
+            let result = fetch_with_retry!(sources::fetch_remoteok(&client, &tags, limit))
                 .map(|jobs| sources::dedupe(jobs))
                 .map_err(|e| e.to_string());
             ("remoteok".to_string(), result)

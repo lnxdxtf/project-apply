@@ -172,8 +172,42 @@ pub async fn fetch_greenhouse(
     Ok(out)
 }
 
-pub async fn fetch_remoteok(client: &Client, limit: u32) -> AppResult<Vec<NormalizedJob>> {
+/// RemoteOK supports one tag per request, so the caller passes the resolved
+/// tags (concept tags or technology terms). Empty tags = global feed.
+pub async fn fetch_remoteok(
+    client: &Client,
+    tags: &[String],
+    limit: u32,
+) -> AppResult<Vec<NormalizedJob>> {
+    if tags.is_empty() {
+        return fetch_remoteok_feed(client, limit).await;
+    }
+
+    let mut out = Vec::new();
+    for tag in tags.iter().take(crate::worker::terms::MAX_REMOTEOK_TAGS) {
+        let url = format!("https://remoteok.com/api?tags={}", percent_encode(tag));
+        if let Ok(json) = fetch_json(client, &url).await {
+            if let Ok(mut jobs) = parse_remoteok(&json, limit) {
+                out.append(&mut jobs);
+            }
+        }
+        sleep(Duration::from_millis(250)).await;
+    }
+
+    // Tags can miss untagged roles; fall back to the global feed when nothing
+    // matched so a narrow tag list never zeroes the source.
+    if out.is_empty() {
+        return fetch_remoteok_feed(client, limit).await;
+    }
+    Ok(out)
+}
+
+async fn fetch_remoteok_feed(client: &Client, limit: u32) -> AppResult<Vec<NormalizedJob>> {
     let json = fetch_json(client, "https://remoteok.com/api").await?;
+    parse_remoteok(&json, limit)
+}
+
+fn parse_remoteok(json: &Value, limit: u32) -> AppResult<Vec<NormalizedJob>> {
     let items = json
         .as_array()
         .ok_or_else(|| AppError("resposta inesperada da RemoteOK".into()))?;
@@ -588,25 +622,6 @@ pub async fn fetch_wellfound(
         )));
     }
     Ok(out)
-}
-
-/// Turns a free-form term into a Wellfound role slug ("Backend Engineer" ->
-/// "backend-engineer"), used when the source follows the global terms.
-pub fn role_slug(term: &str) -> String {
-    let mut slug = String::new();
-    let mut dash = false;
-    for ch in term.trim().to_lowercase().chars() {
-        if ch.is_alphanumeric() {
-            if dash && !slug.is_empty() {
-                slug.push('-');
-            }
-            dash = false;
-            slug.push(ch);
-        } else {
-            dash = true;
-        }
-    }
-    slug
 }
 
 fn wellfound_links(html: &str) -> Vec<String> {
@@ -1178,14 +1193,6 @@ pub fn dedupe(jobs: Vec<NormalizedJob>) -> Vec<NormalizedJob> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn builds_wellfound_role_slugs() {
-        assert_eq!(role_slug("Backend Engineer"), "backend-engineer");
-        assert_eq!(role_slug("full stack"), "full-stack");
-        assert_eq!(role_slug("  Rust / Go  "), "rust-go");
-        assert_eq!(role_slug(""), "");
-    }
 
     #[test]
     fn extracts_wellfound_job_links() {

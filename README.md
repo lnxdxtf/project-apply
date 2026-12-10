@@ -86,12 +86,12 @@ cargo check
 | Greenhouse | `boards-api.greenhouse.io/v1/boards/<token>/jobs?content=true` | lista de tokens |
 | Lever | `api.lever.co/v0/postings/<slug>?mode=json` | lista de slugs |
 | Workable | `apply.workable.com/api/v1/widget/accounts/<slug>?details=true` | lista de contas |
-| RemoteOK | `remoteok.com/api` | liga/desliga |
+| RemoteOK | `remoteok.com/api?tags=<tag>` | liga/desliga + tags dos termos |
 | Remotive | `remotive.com/api/remote-jobs` | liga/desliga |
 | We Work Remotely | RSS `weworkremotely.com/categories/remote-programming-jobs.rss` | liga/desliga |
 | Jobicy | `jobicy.com/api/v2/remote-jobs` | liga/desliga |
-| **Wellfound** | páginas `/role/r/<slug>` + JSON-LD `JobPosting` da vaga | liga/desliga + roles |
-| **Gupy** | `portal.gupy.io/job-search/term=<termo>?page=N` (`__NEXT_DATA__`) | termos de busca + usar global |
+| **Wellfound** | páginas `/role/r/<slug>` + JSON-LD `JobPosting` da vaga | liga/desliga + roles dos termos |
+| **Gupy** | `portal.gupy.io/job-search/term=<termo>?page=N` (`__NEXT_DATA__`) | termos traduzidos para PT |
 | **Programathor** | listagem `programathor.com.br/jobs?page=N` + página de detalhe | liga/desliga |
 | **Himalayas** | `himalayas.app/jobs/api` (JSON, cursor) | liga/desliga |
 
@@ -101,17 +101,21 @@ Para Lever/Workable: use **Add a company** em Settings → 01 SOURCES — o app 
 quatro ATS e adiciona o board que responder.
 
 **Brasil**: Gupy é o maior ATS do país — o worker consulta o portal público com os termos
-configurados (default: desenvolvedor, engenheiro de software, backend, frontend, full stack, dados,
-ou os termos globais se **Use global terms** estiver ligado). Programathor é um board brasileiro
-(listagem + detalhe). Himalayas é global; o adapter mantém só vagas abertas para
-Brazil/LatAm/worldwide.
+traduzidos para PT (`desenvolvedor`, `engenheiro de software`, `backend`, `dados`…).
+Programathor é um board brasileiro (listagem + detalhe). Himalayas é global; o adapter mantém só
+vagas abertas para Brazil/LatAm/worldwide.
 
 **Wellfound**: as páginas de função (`wellfound.com/role/r/<role>`) são SSR e expõem os links
 `/jobs/<id>-<slug>`; cada vaga publica `schema.org/JobPosting`, lido pelo mesmo extrator da busca.
-Roles default: software-engineer, backend-engineer, full-stack-engineer, frontend-engineer,
-devops-engineer, data-engineer. A busca é limitada a 30 detalhes e 90s por ciclo (15s por request),
-com 300ms entre páginas; falhas por role viram `warn` (a Wellfound pode bloquear via Cloudflare;
-as outras fontes seguem).
+Os roles vêm do campo único de termos (`developer` → `software-engineer`, `backend developer` →
+`backend-engineer`). A busca é limitada a 30 detalhes e 90s por ciclo (15s por request), com 300ms
+entre páginas; falhas por role viram `warn` (a Wellfound pode bloquear via Cloudflare; as outras
+fontes seguem).
+
+**RemoteOK**: a API aceita uma tag por request. O adapter consulta uma tag por conceito
+(`backend`, `front-end`, `full-stack`, `engineer`, `data`, `devops`, `ml`, `mobile`) e usa os
+termos soltos como tags (`rust`, `node`, `typescript`), com limite de 8 e fallback para o feed
+global quando nenhuma tag retorna vaga.
 
 Na primeira execução após esta versão, um filtro `locations_allowed` que contenha apenas
 "BRAZIL" é ampliado para `brazil, brasil, latam, remote, anywhere, worldwide` (flag
@@ -121,11 +125,15 @@ Na primeira execução após esta versão, um filtro `locations_allowed` que con
 
 Camada opcional em **Settings → 04 DISCOVERY**:
 
-- **Um bloco global de termos** (`terms` + `locations` + `query_domains`) gera as queries
-  booleanas: uma por domínio, ex.:
+- **Um campo único de termos** (`Search terms`) alimenta todas as fontes. O dicionário interno
+  (`worker/terms.rs`) traduz cada termo para o formato da fonte:
+  busca (1 representante por conceito), Gupy (variantes PT), Wellfound (role slug) e RemoteOK (tag).
+  O preview no Settings mostra o que cada fonte vai receber. `developer`/`desenvolvedor` caem no
+  mesmo conceito; `backend developer` → `backend`/`backend-engineer`.
+- Os termos (`terms` + `locations` + `query_domains`) geram as queries booleanas, uma por domínio:
   `site:jobs.lever.co ("rust" OR "typescript") ("brazil" OR "latam" OR "remote")`.
-  O preview no Settings mostra exatamente o que será rodado. Gupy e Wellfound usam os mesmos
-  termos globais por default, com **override** opcional por fonte (`Use global terms`).
+- Migração: as listas antigas de Gupy/Wellfound/override são fundidas no campo único, mantendo
+  um representante por conceito (sem duplicar `developer`/`desenvolvedor`).
 - `Advanced queries` substitui as queries geradas (migração copia as queries antigas para lá).
 - **Provider**: `DuckDuckGo` (grátis, sem cadastro) ou `SerpAPI` (250 buscas/mês grátis, key
   opcional). Os dois recebem **as mesmas queries**.

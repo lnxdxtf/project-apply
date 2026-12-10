@@ -491,8 +491,14 @@ try {
   check(
     'wellfound source renders',
     (await cdp.count(byTestId('wellfound-toggle'))) === 1 &&
-      (await cdp.count(byTestId('wellfound-use-global'))) === 1 &&
-      (await cdp.count(byTestId('wellfound-add'))) === 1
+      (await cdp.count(byTestId('wellfound-use-global'))) === 0 &&
+      (await cdp.count(byTestId('wellfound-add'))) === 0
+  );
+  check(
+    'single term list has a source preview',
+    (await cdp.count(byTestId('search-term-add'))) === 1 &&
+      (await cdp.count(byTestId('source-terms-preview'))) === 1 &&
+      (await cdp.count(byTestId('search-use-global'))) === 0
   );
   check(
     'generated queries preview renders',

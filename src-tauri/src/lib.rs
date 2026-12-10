@@ -173,6 +173,19 @@ pub fn run() {
                 }
                 let _ = db.set_flag("search_terms_unified", true);
             }
+            // One-off: Gupy/Wellfound/search overrides collapse into the single
+            // term list, which is translated per source at fetch time.
+            if !db.get_flag("terms_single_field").unwrap_or(false) {
+                let legacy = db.legacy_terms();
+                if !legacy.is_empty() {
+                    let mut current = db.get_settings().unwrap_or_default();
+                    current.search.terms = crate::worker::terms::dedupe_concepts(
+                        crate::worker::terms::merge(current.search.terms.clone(), legacy),
+                    );
+                    let _ = db.save_settings(&current);
+                }
+                let _ = db.set_flag("terms_single_field", true);
+            }
             let state = Arc::new(AppState {
                 db,
                 worker: WorkerManager::new(),
@@ -230,6 +243,7 @@ pub fn run() {
             commands::clear_serpapi_key,
             commands::test_serpapi_key,
             commands::preview_search_queries,
+            commands::preview_source_terms,
             commands::clear_jobs,
             commands::get_status,
             commands::get_runs,

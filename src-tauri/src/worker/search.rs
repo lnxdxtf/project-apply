@@ -147,8 +147,9 @@ pub fn filter_by_domain(hits: Vec<SearchHit>, domains: &[String]) -> Vec<SearchH
         .collect()
 }
 
-/// Builds the boolean queries from the global terms/locations, one per domain.
-/// Advanced queries (when present) replace the generated ones.
+/// Builds the boolean queries from the single term list, one per domain.
+/// One representative per concept keeps the query short; advanced queries
+/// (when present) replace the generated ones.
 pub fn build_queries(config: &crate::settings::Search) -> Vec<String> {
     if !config.advanced_queries.is_empty() {
         return config
@@ -159,15 +160,8 @@ pub fn build_queries(config: &crate::settings::Search) -> Vec<String> {
             .collect();
     }
 
-    let terms = if config.use_global_terms || config.terms_override.is_empty() {
-        &config.terms
-    } else {
-        &config.terms_override
-    };
-    let terms: Vec<String> = terms
+    let terms: Vec<String> = crate::worker::terms::for_search(&config.terms)
         .iter()
-        .map(|term| term.trim())
-        .filter(|term| !term.is_empty())
         .map(|term| format!("\"{}\"", term.replace('"', "")))
         .collect();
     if terms.is_empty() {
@@ -353,7 +347,6 @@ mod tests {
     #[test]
     fn builds_one_query_per_domain() {
         let mut config = crate::settings::Search::default();
-        config.use_global_terms = true;
         config.terms = vec!["rust".into(), "full stack".into()];
         config.locations = vec!["brazil".into(), "remote".into()];
         config.query_domains = vec!["jobs.lever.co".into(), "apply.workable.com".into()];
@@ -376,15 +369,22 @@ mod tests {
     }
 
     #[test]
-    fn search_override_terms_win_when_enabled() {
+    fn search_dedupes_concepts_in_queries() {
         let mut config = crate::settings::Search::default();
-        config.terms = vec!["global".into()];
-        config.terms_override = vec!["override".into()];
-        config.use_global_terms = false;
-        config.query_domains = vec!["jobs.lever.co".into()];
+        config.terms = vec![
+            "developer".into(),
+            "desenvolvedor".into(),
+            "backend".into(),
+            "back-end".into(),
+            "rust".into(),
+        ];
         config.locations.clear();
+        config.query_domains = vec!["jobs.lever.co".into()];
         let queries = build_queries(&config);
-        assert_eq!(queries, vec![r#"site:jobs.lever.co ("override")"#]);
+        assert_eq!(
+            queries,
+            vec![r#"site:jobs.lever.co ("developer" OR "backend" OR "rust")"#]
+        );
     }
 
     #[test]

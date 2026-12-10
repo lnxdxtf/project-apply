@@ -22,15 +22,12 @@ pub struct Search {
     pub run_with_worker: bool,
     /// `duckduckgo` (free) or `serpapi` (key, 250 free searches/month).
     pub provider: String,
-    /// Global role terms used by the query builder, Gupy and Wellfound.
+    /// One term list, translated per source (see `worker::terms`).
     pub terms: Vec<String>,
     /// Locations OR-ed into every generated query.
     pub locations: Vec<String>,
     /// ATS domains that get their own generated query.
     pub query_domains: Vec<String>,
-    /// Optional per-search terms override (used when `use_global_terms` is false).
-    pub terms_override: Vec<String>,
-    pub use_global_terms: bool,
     /// When non-empty, these queries replace the generated ones.
     pub advanced_queries: Vec<String>,
     /// Legacy manual queries; migrated into `advanced_queries` on boot.
@@ -60,8 +57,6 @@ impl Default for Search {
                 "apply.workable.com".into(),
                 "jobs.smartrecruiters.com".into(),
             ],
-            terms_override: Vec::new(),
-            use_global_terms: true,
             advanced_queries: Vec::new(),
             queries: Vec::new(),
             domains: vec![
@@ -175,16 +170,8 @@ pub struct Sources {
     pub remotive: bool,
     pub weworkremotely: bool,
     pub jobicy: bool,
-    /// Search terms used against the public Gupy portal (Brazil's largest ATS).
-    /// Empty disables the source. Ignored when `gupy_use_global` is true.
-    pub gupy_terms: Vec<String>,
-    /// Use the global search terms instead of `gupy_terms`.
-    pub gupy_use_global: bool,
     /// Wellfound role pages (listing + JSON-LD detail).
     pub wellfound: bool,
-    pub wellfound_terms: Vec<String>,
-    /// Use the global search terms instead of `wellfound_terms`.
-    pub wellfound_use_global: bool,
     pub programathor: bool,
     pub himalayas: bool,
 }
@@ -210,25 +197,7 @@ impl Default for Sources {
             remotive: true,
             weworkremotely: true,
             jobicy: true,
-            gupy_terms: vec![
-                "desenvolvedor".into(),
-                "engenheiro de software".into(),
-                "backend".into(),
-                "frontend".into(),
-                "full stack".into(),
-                "dados".into(),
-            ],
-            gupy_use_global: false,
             wellfound: true,
-            wellfound_terms: vec![
-                "software-engineer".into(),
-                "backend-engineer".into(),
-                "full-stack-engineer".into(),
-                "frontend-engineer".into(),
-                "devops-engineer".into(),
-                "data-engineer".into(),
-            ],
-            wellfound_use_global: false,
             programathor: true,
             himalayas: true,
         }

@@ -242,6 +242,24 @@ pub struct SerpApiStatus {
     pub plan: Option<String>,
 }
 
+#[derive(Serialize)]
+pub struct SourceTermsPreview {
+    pub search: Vec<String>,
+    pub gupy: Vec<String>,
+    pub wellfound: Vec<String>,
+    pub remoteok: Vec<String>,
+}
+
+#[tauri::command]
+pub fn preview_source_terms(terms: Vec<String>) -> SourceTermsPreview {
+    SourceTermsPreview {
+        search: crate::worker::terms::for_search(&terms),
+        gupy: crate::worker::terms::for_gupy(&terms),
+        wellfound: crate::worker::terms::for_wellfound(&terms),
+        remoteok: crate::worker::terms::for_remoteok(&terms),
+    }
+}
+
 #[tauri::command]
 pub async fn serpapi_key_status() -> AppResult<bool> {
     Ok(crate::keychain::serpapi_configured())

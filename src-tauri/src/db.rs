@@ -188,6 +188,47 @@ impl Db {
             .is_some())
     }
 
+    /// Terms from the removed per-source lists, read from the raw JSON so the
+    /// migration still sees keys the typed settings no longer deserialize.
+    pub fn legacy_terms(&self) -> Vec<String> {
+        let Ok(conn) = self.lock() else {
+            return Vec::new();
+        };
+        let raw: Option<String> = conn
+            .query_row(
+                "SELECT value FROM settings WHERE key = 'settings'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()
+            .ok()
+            .flatten();
+        let Some(json) =
+            raw.and_then(|value| serde_json::from_str::<serde_json::Value>(&value).ok())
+        else {
+            return Vec::new();
+        };
+        let mut terms = Vec::new();
+        let mut collect = |path: &str, active_path: &str| {
+            let active = json
+                .pointer(active_path)
+                .and_then(|value| value.as_bool())
+                .unwrap_or(false);
+            if active {
+                return;
+            }
+            if let Some(list) = json.pointer(path).and_then(|value| value.as_array()) {
+                for term in list.iter().filter_map(|value| value.as_str()) {
+                    terms.push(term.to_string());
+                }
+            }
+        };
+        collect("/sources/gupy_terms", "/sources/gupy_use_global");
+        collect("/sources/wellfound_terms", "/sources/wellfound_use_global");
+        collect("/search/terms_override", "/search/use_global_terms");
+        terms
+    }
+
     /// Small boolean flags stored alongside settings (used by one-off migrations).
     pub fn get_flag(&self, key: &str) -> AppResult<bool> {
         let conn = self.lock()?;
