@@ -514,6 +514,125 @@ pub async fn fetch_workable(
     Ok(out)
 }
 
+/// Wellfound role pages are SSR; each job page publishes JSON-LD JobPosting.
+/// Bounded by detail count and wall-clock time so a Cloudflare slowdown cannot
+/// stall the whole worker cycle.
+pub async fn fetch_wellfound(
+    client: &Client,
+    terms: &[String],
+    limit: u32,
+) -> AppResult<Vec<NormalizedJob>> {
+    const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
+                      (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+    const DEADLINE: Duration = Duration::from_secs(90);
+    let max_details = limit.clamp(1, 30);
+    let started = std::time::Instant::now();
+    let mut details = 0u32;
+    let mut out = Vec::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut failed = 0u32;
+
+    let exhausted = |out: &Vec<NormalizedJob>, details: u32| {
+        out.len() >= limit as usize || details >= max_details || started.elapsed() > DEADLINE
+    };
+
+    for term in terms {
+        if exhausted(&out, details) {
+            break;
+        }
+        let term = term.trim();
+        if term.is_empty() {
+            continue;
+        }
+        let listing = format!("https://wellfound.com/role/r/{term}");
+        let Ok(html) = fetch_text_ua(client, &listing, UA).await else {
+            failed += 1;
+            continue;
+        };
+        let links: Vec<String> = wellfound_links(&html)
+            .into_iter()
+            .filter(|link| seen.insert(link.clone()))
+            .collect();
+        for link in links {
+            if exhausted(&out, details) {
+                break;
+            }
+            details += 1;
+            let url = format!("https://wellfound.com{link}");
+            let Ok(detail) = fetch_text_ua(client, &url, UA).await else {
+                failed += 1;
+                continue;
+            };
+            for posting in crate::worker::jsonld::extract(&detail) {
+                let job_url = posting.url.unwrap_or_else(|| url.clone());
+                out.push(NormalizedJob {
+                    source: "wellfound".into(),
+                    external_id: job_url.clone(),
+                    company: posting.company,
+                    title: posting.title,
+                    location: posting.location,
+                    remote: posting.remote,
+                    salary: None,
+                    url: job_url,
+                    description: posting.description,
+                    posted_at: posting.posted_at,
+                    collected_from: None,
+                });
+            }
+            sleep(Duration::from_millis(300)).await;
+        }
+    }
+    if out.is_empty() && failed > 0 {
+        return Err(AppError(format!(
+            "wellfound: {failed} request(s) failed (Cloudflare/robots?)"
+        )));
+    }
+    Ok(out)
+}
+
+/// Turns a free-form term into a Wellfound role slug ("Backend Engineer" ->
+/// "backend-engineer"), used when the source follows the global terms.
+pub fn role_slug(term: &str) -> String {
+    let mut slug = String::new();
+    let mut dash = false;
+    for ch in term.trim().to_lowercase().chars() {
+        if ch.is_alphanumeric() {
+            if dash && !slug.is_empty() {
+                slug.push('-');
+            }
+            dash = false;
+            slug.push(ch);
+        } else {
+            dash = true;
+        }
+    }
+    slug
+}
+
+fn wellfound_links(html: &str) -> Vec<String> {
+    let Ok(re) = Regex::new(r#"href="(/jobs/\d+-[^"]+)""#) else {
+        return Vec::new();
+    };
+    re.captures_iter(html)
+        .filter_map(|capture| capture.get(1).map(|m| m.as_str().to_string()))
+        .collect()
+}
+
+async fn fetch_text_ua(client: &Client, url: &str, user_agent: &str) -> AppResult<String> {
+    let res = client
+        .get(url)
+        .header("Accept", "text/html")
+        .header("User-Agent", user_agent)
+        .timeout(Duration::from_secs(15))
+        .send()
+        .await?;
+    let status = res.status();
+    if !status.is_success() {
+        return Err(AppError(format!("HTTP {status} em {url}")));
+    }
+    Ok(res.text().await?)
+}
+
 /// Slug guesses for "add company by name" (Lever/Workable/Ashby/Greenhouse).
 pub fn slug_candidates(name: &str) -> Vec<String> {
     let cleaned: String = name
@@ -1061,6 +1180,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn builds_wellfound_role_slugs() {
+        assert_eq!(role_slug("Backend Engineer"), "backend-engineer");
+        assert_eq!(role_slug("full stack"), "full-stack");
+        assert_eq!(role_slug("  Rust / Go  "), "rust-go");
+        assert_eq!(role_slug(""), "");
+    }
+
+    #[test]
+    fn extracts_wellfound_job_links() {
+        let html = r#"
+            <a href="/jobs/5290780-software-engineer-ii">Software Engineer II</a>
+            <a href="/jobs/signup?source=seo">Sign Up</a>
+            <a href="/jobs/4579450-software-engineer-i">Software Engineer I</a>
+            <a href="/jobs/5290780-software-engineer-ii">duplicate</a>
+        "#;
+        assert_eq!(
+            wellfound_links(html),
+            vec![
+                "/jobs/5290780-software-engineer-ii",
+                "/jobs/4579450-software-engineer-i",
+                "/jobs/5290780-software-engineer-ii",
+            ]
+        );
+    }
+
+    #[test]
     fn slug_candidates_handle_spaces_and_punctuation() {
         assert_eq!(
             slug_candidates("Hugging Face"),
@@ -1142,6 +1287,22 @@ mod tests {
         match fetch_greenhouse(&client, "gitlab", 10).await {
             Ok(jobs) => println!("greenhouse ok: {} jobs", jobs.len()),
             Err(error) => println!("greenhouse ERR: {error}"),
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "network"]
+    async fn debug_wellfound_fetch() {
+        let client = http_client().expect("client");
+        let terms = vec!["software-engineer".to_string()];
+        match fetch_wellfound(&client, &terms, 3).await {
+            Ok(jobs) => {
+                println!("wellfound ok: {} jobs", jobs.len());
+                for job in jobs.iter().take(3) {
+                    println!("- {} @ {} · {:?}", job.title, job.company, job.location);
+                }
+            }
+            Err(error) => println!("wellfound ERR: {error}"),
         }
     }
 }

@@ -1,4 +1,4 @@
-﻿//! Discovery layer: boolean queries through DuckDuckGo's HTML endpoint
+//! Discovery layer: boolean queries through DuckDuckGo's HTML endpoint
 //! (free, no signup) restricted to ATS domains whose job pages expose
 //! `schema.org/JobPosting` structured data.
 
@@ -8,6 +8,7 @@ use std::time::Duration;
 use chrono::Utc;
 use regex::Regex;
 use reqwest::Client;
+use serde_json::Value;
 use tokio::time::sleep;
 
 use crate::error::{AppError, AppResult};
@@ -146,7 +147,138 @@ pub fn filter_by_domain(hits: Vec<SearchHit>, domains: &[String]) -> Vec<SearchH
         .collect()
 }
 
-/// Runs every configured query, keeps only allowlisted ATS hits and reads the
+/// Builds the boolean queries from the global terms/locations, one per domain.
+/// Advanced queries (when present) replace the generated ones.
+pub fn build_queries(config: &crate::settings::Search) -> Vec<String> {
+    if !config.advanced_queries.is_empty() {
+        return config
+            .advanced_queries
+            .iter()
+            .map(|query| query.trim().to_string())
+            .filter(|query| !query.is_empty())
+            .collect();
+    }
+
+    let terms = if config.use_global_terms || config.terms_override.is_empty() {
+        &config.terms
+    } else {
+        &config.terms_override
+    };
+    let terms: Vec<String> = terms
+        .iter()
+        .map(|term| term.trim())
+        .filter(|term| !term.is_empty())
+        .map(|term| format!("\"{}\"", term.replace('"', "")))
+        .collect();
+    if terms.is_empty() {
+        return Vec::new();
+    }
+    let locations: Vec<String> = config
+        .locations
+        .iter()
+        .map(|location| location.trim())
+        .filter(|location| !location.is_empty())
+        .map(|location| format!("\"{}\"", location.replace('"', "")))
+        .collect();
+
+    let mut queries = Vec::new();
+    for domain in &config.query_domains {
+        let domain = domain.trim();
+        if domain.is_empty() {
+            continue;
+        }
+        let mut query = format!("site:{domain} ({})", terms.join(" OR "));
+        if !locations.is_empty() {
+            query.push_str(&format!(" ({})", locations.join(" OR ")));
+        }
+        queries.push(query);
+    }
+    queries
+}
+
+/// SerpAPI (Google results) for one boolean query.
+pub async fn serpapi(client: &Client, key: &str, query: &str) -> AppResult<Vec<SearchHit>> {
+    if key.trim().is_empty() {
+        return Err(AppError(
+            "SerpAPI key is not configured (Settings → 04 DISCOVERY)".into(),
+        ));
+    }
+    let url = reqwest::Url::parse_with_params(
+        "https://serpapi.com/search.json",
+        &[
+            ("engine", "google"),
+            ("q", query),
+            ("num", "20"),
+            ("gl", "br"),
+            ("hl", "pt-br"),
+            ("api_key", key),
+        ],
+    )
+    .map_err(|err| AppError(err.to_string()))?;
+    let res = client.get(url).send().await?;
+    let status = res.status();
+    let json: Value = res.json().await.unwrap_or_default();
+    if !status.is_success() {
+        let message = json
+            .get("error")
+            .and_then(|value| value.as_str())
+            .unwrap_or("request failed");
+        return Err(AppError(format!("SerpAPI HTTP {status}: {message}")));
+    }
+    if let Some(message) = json.get("error").and_then(|value| value.as_str()) {
+        return Err(AppError(format!("SerpAPI: {message}")));
+    }
+    Ok(parse_serpapi_results(&json))
+}
+
+/// Reads the account plan/quota from SerpAPI (free endpoint, not a search).
+pub async fn serpapi_account(
+    client: &Client,
+    key: &str,
+) -> AppResult<(Option<i64>, Option<String>)> {
+    let url = reqwest::Url::parse_with_params("https://serpapi.com/account", &[("api_key", key)])
+        .map_err(|err| AppError(err.to_string()))?;
+    let res = client.get(url).send().await?;
+    let status = res.status();
+    let json: Value = res.json().await.unwrap_or_default();
+    if !status.is_success() {
+        let message = json
+            .get("error")
+            .and_then(|value| value.as_str())
+            .unwrap_or("request failed");
+        return Err(AppError(format!("SerpAPI HTTP {status}: {message}")));
+    }
+    if let Some(message) = json.get("error").and_then(|value| value.as_str()) {
+        return Err(AppError(format!("SerpAPI: {message}")));
+    }
+    Ok((
+        json.get("plan_searches_left")
+            .or_else(|| json.get("total_searches_left"))
+            .and_then(|value| value.as_i64()),
+        json.get("plan_name")
+            .and_then(|value| value.as_str())
+            .map(|value| value.to_string()),
+    ))
+}
+
+fn parse_serpapi_results(json: &Value) -> Vec<SearchHit> {
+    json.get("organic_results")
+        .and_then(|value| value.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|result| {
+            result
+                .get("link")
+                .and_then(|value| value.as_str())
+                .filter(|url| url.starts_with("http"))
+                .map(|url| SearchHit {
+                    url: url.to_string(),
+                })
+        })
+        .collect()
+}
+
+/// Runs every generated query, keeps only allowlisted ATS hits and reads the
 /// `JobPosting` JSON-LD from each page. Rate-limited on purpose.
 pub async fn discover(
     client: &Client,
@@ -154,19 +286,34 @@ pub async fn discover(
 ) -> AppResult<Vec<crate::models::NormalizedJob>> {
     use crate::models::NormalizedJob;
 
+    let queries = build_queries(config);
+    if queries.is_empty() {
+        return Ok(Vec::new());
+    }
+    let provider = config.provider.as_str();
+    let key = if provider == "serpapi" {
+        crate::keychain::serpapi_key()
+    } else {
+        None
+    };
+    if provider == "serpapi" && key.is_none() {
+        return Err(AppError(
+            "SerpAPI key is not configured (Settings → 04 DISCOVERY)".into(),
+        ));
+    }
+
     let mut jobs: Vec<NormalizedJob> = Vec::new();
     let mut pages = 0u32;
 
-    for query in config
-        .queries
-        .iter()
-        .map(|query| query.trim())
-        .filter(|q| !q.is_empty())
-    {
+    for query in &queries {
         if pages >= config.max_pages_per_cycle {
             break;
         }
-        let hits = duckduckgo(client, query).await?;
+        let hits = if provider == "serpapi" {
+            serpapi(client, key.as_deref().unwrap_or_default(), query).await?
+        } else {
+            duckduckgo(client, query).await?
+        };
         for hit in filter_by_domain(hits, &config.domains) {
             if pages >= config.max_pages_per_cycle {
                 break;
@@ -202,6 +349,61 @@ pub async fn discover(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn builds_one_query_per_domain() {
+        let mut config = crate::settings::Search::default();
+        config.use_global_terms = true;
+        config.terms = vec!["rust".into(), "full stack".into()];
+        config.locations = vec!["brazil".into(), "remote".into()];
+        config.query_domains = vec!["jobs.lever.co".into(), "apply.workable.com".into()];
+        config.advanced_queries.clear();
+        let queries = build_queries(&config);
+        assert_eq!(
+            queries,
+            vec![
+                r#"site:jobs.lever.co ("rust" OR "full stack") ("brazil" OR "remote")"#,
+                r#"site:apply.workable.com ("rust" OR "full stack") ("brazil" OR "remote")"#,
+            ]
+        );
+    }
+
+    #[test]
+    fn advanced_queries_replace_generated() {
+        let mut config = crate::settings::Search::default();
+        config.advanced_queries = vec!["site:jobs.lever.co \"rust\"".into()];
+        assert_eq!(build_queries(&config), vec![r#"site:jobs.lever.co "rust""#]);
+    }
+
+    #[test]
+    fn search_override_terms_win_when_enabled() {
+        let mut config = crate::settings::Search::default();
+        config.terms = vec!["global".into()];
+        config.terms_override = vec!["override".into()];
+        config.use_global_terms = false;
+        config.query_domains = vec!["jobs.lever.co".into()];
+        config.locations.clear();
+        let queries = build_queries(&config);
+        assert_eq!(queries, vec![r#"site:jobs.lever.co ("override")"#]);
+    }
+
+    #[test]
+    fn parses_serpapi_organic_results() {
+        let json: Value = serde_json::from_str(
+            r#"{
+                "organic_results": [
+                    {"link": "https://jobs.lever.co/acme/1"},
+                    {"link": "https://apply.workable.com/acme/j/2"},
+                    {"title": "no link"},
+                    {"link": "/relative"}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let hits = parse_serpapi_results(&json);
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[0].url, "https://jobs.lever.co/acme/1");
+    }
 
     #[test]
     fn unwraps_duckduckgo_redirect() {

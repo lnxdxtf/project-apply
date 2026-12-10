@@ -1,7 +1,7 @@
 ﻿<script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
 
-import { clearJobs, clearLogs, detectCompany, rescoreAll, runDiscovery, saveSettings, splitList, state, testNotification } from '../lib/store';
+import { clearJobs, clearLogs, detectCompany, rescoreAll, runDiscovery, saveSettings, splitList, state, testNotification, clearSerpapiKey, saveSerpapiKey, serpapiKeyStatus, testSerpapiKey } from '../lib/store';
 import type { Settings } from '../lib/types';
 
 const deleteConfirm = ref('');
@@ -24,11 +24,15 @@ const draft = reactive<Settings>({
     greenhouse: [],
     lever: [],
     workable: [],
+    wellfound: true,
+    wellfound_terms: [],
+    wellfound_use_global: false,
     remoteok: true,
     remotive: true,
     weworkremotely: true,
     jobicy: true,
     gupy_terms: [],
+    gupy_use_global: false,
     programathor: true,
     himalayas: true,
   },
@@ -44,7 +48,13 @@ const draft = reactive<Settings>({
   search: {
     enabled: true,
     run_with_worker: false,
-    queries: [],
+    provider: 'duckduckgo',
+    terms: [],
+    locations: [],
+    query_domains: [],
+    terms_override: [],
+    use_global_terms: true,
+    advanced_queries: [],
     domains: [],
     max_pages_per_cycle: 8,
   },
@@ -71,6 +81,68 @@ const addInput = ref<Record<string, string>>({});
 const saving = ref(false);
 const companyInput = ref('');
 const findingBoard = ref(false);
+const providers = [
+  { value: 'duckduckgo', label: 'DUCKDUCKGO' },
+  { value: 'serpapi', label: 'SERPAPI' },
+] as const;
+
+function setProvider(value: 'duckduckgo' | 'serpapi') {
+  draft.search.provider = value;
+}
+const serpapiKey = ref('');
+const serpapiConfigured = ref(false);
+const serpapiStatus = ref<string>('');
+
+async function refreshSerpapiStatus() {
+  serpapiConfigured.value = await serpapiKeyStatus();
+}
+
+async function saveKey() {
+  if (await saveSerpapiKey(serpapiKey.value)) {
+    serpapiKey.value = '';
+    await refreshSerpapiStatus();
+    serpapiStatus.value = '';
+  }
+}
+
+async function removeKey() {
+  if (await clearSerpapiKey()) {
+    serpapiKey.value = '';
+    await refreshSerpapiStatus();
+    serpapiStatus.value = '';
+  }
+}
+
+async function testKey() {
+  const status = await testSerpapiKey();
+  serpapiStatus.value = status
+    ? `${status.plan ?? 'plan'} · ${status.remaining ?? '?'} searches left`
+    : 'test failed';
+}
+
+const generatedQueries = computed(() => {
+  if (draft.search.advanced_queries.length) return draft.search.advanced_queries;
+  const terms = (
+    draft.search.use_global_terms || !draft.search.terms_override.length
+      ? draft.search.terms
+      : draft.search.terms_override
+  )
+    .map((term) => term.trim())
+    .filter(Boolean);
+  if (!terms.length) return [];
+  const quote = (items: string[]) =>
+    items.map((item) => `"${item.replace(/"/g, '')}"`).join(' OR ');
+  const locations = draft.search.locations.map((l) => l.trim()).filter(Boolean);
+  return draft.search.query_domains
+    .map((domain) => domain.trim())
+    .filter(Boolean)
+    .map(
+      (domain) =>
+        `site:${domain} (${quote(terms)})${locations.length ? ` (${quote(locations)})` : ''}`
+    );
+});
+
+refreshSerpapiStatus();
 
 async function findBoard() {
   const name = companyInput.value.trim();
@@ -100,6 +172,7 @@ function reset() {
     greenhouse: [...source.sources.greenhouse],
     lever: [...source.sources.lever],
     workable: [...source.sources.workable],
+    wellfound_terms: [...source.sources.wellfound_terms],
     gupy_terms: [...source.sources.gupy_terms],
   };
   draft.schedule = { ...source.schedule };
@@ -112,7 +185,11 @@ function reset() {
   };
   draft.search = {
     ...source.search,
-    queries: [...source.search.queries],
+    terms: [...source.search.terms],
+    locations: [...source.search.locations],
+    query_domains: [...source.search.query_domains],
+    terms_override: [...source.search.terms_override],
+    advanced_queries: [...source.search.advanced_queries],
     domains: [...source.search.domains],
   };
   draft.scoring = {
@@ -405,8 +482,70 @@ async function save() {
 
       <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
         <div>
+          <b class="block text-[13px] font-medium">Wellfound</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">ROLE PAGES + JSON-LD</small>
+        </div>
+        <div class="flex items-center justify-between gap-4">
+          <small class="font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">ENABLED</small>
+          <button
+            type="button"
+            class="dk-toggle"
+            :class="{ on: draft.sources.wellfound }"
+            :aria-pressed="draft.sources.wellfound"
+            aria-label="Wellfound"
+            data-testid="wellfound-toggle"
+            @click="draft.sources.wellfound = !draft.sources.wellfound"
+          ></button>
+        </div>
+        <div class="flex items-center justify-between gap-4">
+          <small class="font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">USE GLOBAL TERMS</small>
+          <button
+            type="button"
+            class="dk-toggle"
+            :class="{ on: draft.sources.wellfound_use_global }"
+            :aria-pressed="draft.sources.wellfound_use_global"
+            aria-label="Wellfound use global terms"
+            data-testid="wellfound-use-global"
+            @click="draft.sources.wellfound_use_global = !draft.sources.wellfound_use_global"
+          ></button>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button
+            v-for="term in draft.sources.wellfound_terms"
+            :key="term"
+            type="button"
+            class="dk-chip dk-chip-lime"
+            :data-testid="`wellfound-term-${term}`"
+            @click="removeItem(draft.sources.wellfound_terms, term)"
+          >
+            {{ term }} ×
+          </button>
+          <input
+            v-model="addInput.wellfound"
+            class="dk-input w-[150px]"
+            placeholder="+ ROLE"
+            data-testid="wellfound-add"
+            @keyup.enter="addItem('wellfound', draft.sources.wellfound_terms)"
+          />
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
+        <div>
           <b class="block text-[13px] font-medium">Gupy terms</b>
           <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">PORTAL PUBLIC SEARCH · BRAZIL · EMPTY DISABLES</small>
+        </div>
+        <div class="flex items-center justify-between gap-4">
+          <small class="font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">USE GLOBAL TERMS</small>
+          <button
+            type="button"
+            class="dk-toggle"
+            :class="{ on: draft.sources.gupy_use_global }"
+            :aria-pressed="draft.sources.gupy_use_global"
+            aria-label="Gupy use global terms"
+            data-testid="gupy-use-global"
+            @click="draft.sources.gupy_use_global = !draft.sources.gupy_use_global"
+          ></button>
         </div>
         <div class="flex flex-wrap items-center gap-1.5">
           <button
@@ -672,15 +811,15 @@ async function save() {
     <div class="grid grid-cols-2 gap-3 max-[1100px]:grid-cols-1">
       <div class="flex items-center justify-between gap-4 border border-white/8 bg-surface p-4">
         <div>
-          <b class="block text-[13px] font-medium">DuckDuckGo search</b>
-          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">FREE · NO SIGNUP · RATE LIMITED</small>
+          <b class="block text-[13px] font-medium">Search discovery</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">DUCKDUCKGO OR SERPAPI · ATS BOARDS ONLY</small>
         </div>
         <button
           type="button"
           class="dk-toggle"
           :class="{ on: draft.search.enabled }"
           :aria-pressed="draft.search.enabled"
-          aria-label="DuckDuckGo search"
+          aria-label="Search discovery"
           data-testid="search-toggle"
           @click="draft.search.enabled = !draft.search.enabled"
         ></button>
@@ -729,29 +868,225 @@ async function save() {
 
       <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
         <div>
-          <b class="block text-[13px] font-medium">Queries</b>
-          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">BOOLEAN · USE site:, OR, QUOTES AND -term</small>
+          <b class="block text-[13px] font-medium">Provider</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
+            >BOTH USE THE SAME GENERATED QUERIES</small
+          >
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button
+            v-for="provider in providers"
+            :key="provider.value"
+            type="button"
+            class="dk-btn"
+            :class="{ 'dk-btn-primary': draft.search.provider === provider.value }"
+            :aria-pressed="draft.search.provider === provider.value"
+            :data-testid="`search-provider-${provider.value}`"
+            @click="setProvider(provider.value)"
+          >
+            {{ provider.label }}
+          </button>
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">SerpAPI key</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
+            >WINDOWS KEYCHAIN · {{ serpapiConfigured ? 'CONFIGURED' : 'NOT SET' }}</small
+          >
+        </div>
+        <div class="flex gap-2">
+          <input
+            v-model="serpapiKey"
+            type="password"
+            class="dk-input flex-1"
+            placeholder="PASTE API KEY"
+            data-testid="serpapi-key"
+          />
+          <button type="button" class="dk-btn" data-testid="serpapi-save" @click="saveKey">
+            SAVE
+          </button>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" class="dk-btn" data-testid="serpapi-test" @click="testKey">
+            TEST KEY
+          </button>
+          <button type="button" class="dk-btn dk-btn-danger" data-testid="serpapi-clear" @click="removeKey">
+            CLEAR
+          </button>
+        </div>
+        <p v-if="serpapiStatus" class="m-0 font-mono text-[9.5px] uppercase tracking-[0.06em] text-blue">
+          {{ serpapiStatus }}
+        </p>
+      </div>
+
+      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
+        <div class="flex items-center justify-between gap-4">
+          <div>
+            <b class="block text-[13px] font-medium">Search terms</b>
+            <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
+              >GLOBAL · USED BY SEARCH, GUPY AND WELLFOUND</small
+            >
+          </div>
+          <button
+            type="button"
+            class="dk-toggle"
+            :class="{ on: draft.search.use_global_terms }"
+            :aria-pressed="draft.search.use_global_terms"
+            aria-label="Search use global terms"
+            data-testid="search-use-global"
+            @click="draft.search.use_global_terms = !draft.search.use_global_terms"
+          ></button>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button
+            v-for="term in draft.search.terms"
+            :key="term"
+            type="button"
+            class="dk-chip dk-chip-lime"
+            :data-testid="`search-term-${term}`"
+            @click="removeItem(draft.search.terms, term)"
+          >
+            {{ term }} ×
+          </button>
+          <input
+            v-model="addInput.term"
+            class="dk-input w-[130px]"
+            placeholder="+ TERM"
+            data-testid="search-term-add"
+            @keyup.enter="addItem('term', draft.search.terms)"
+          />
+        </div>
+        <div
+          v-if="!draft.search.use_global_terms"
+          class="flex flex-wrap items-center gap-1.5 border-t border-white/8 pt-2"
+        >
+          <small class="w-full font-mono text-[9px] uppercase tracking-[0.06em] text-dim"
+            >SEARCH OVERRIDE</small
+          >
+          <button
+            v-for="term in draft.search.terms_override"
+            :key="term"
+            type="button"
+            class="dk-chip"
+            :data-testid="`search-override-${term}`"
+            @click="removeItem(draft.search.terms_override, term)"
+          >
+            {{ term }} ×
+          </button>
+          <input
+            v-model="addInput.override"
+            class="dk-input w-[130px]"
+            placeholder="+ TERM"
+            data-testid="search-override-add"
+            @keyup.enter="addItem('override', draft.search.terms_override)"
+          />
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Query locations</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
+            >OR-ED INTO EVERY GENERATED QUERY</small
+          >
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button
+            v-for="location in draft.search.locations"
+            :key="location"
+            type="button"
+            class="dk-chip"
+            :data-testid="`search-location-${location}`"
+            @click="removeItem(draft.search.locations, location)"
+          >
+            {{ location }} ×
+          </button>
+          <input
+            v-model="addInput.queryLocation"
+            class="dk-input w-[130px]"
+            placeholder="+ LOCATION"
+            data-testid="search-location-add"
+            @keyup.enter="addItem('queryLocation', draft.search.locations)"
+          />
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Query domains</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
+            >ONE QUERY PER DOMAIN (SERPAPI QUOTA)</small
+          >
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button
+            v-for="domain in draft.search.query_domains"
+            :key="domain"
+            type="button"
+            class="dk-chip"
+            :data-testid="`search-query-domain-${domain}`"
+            @click="removeItem(draft.search.query_domains, domain)"
+          >
+            {{ domain }} ×
+          </button>
+          <input
+            v-model="addInput.queryDomain"
+            class="dk-input w-[170px]"
+            placeholder="+ jobs.lever.co"
+            data-testid="search-query-domain-add"
+            @keyup.enter="addItem('queryDomain', draft.search.query_domains)"
+          />
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Advanced queries</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
+            >OPTIONAL · REPLACE THE GENERATED ONES</small
+          >
         </div>
         <div class="flex flex-col gap-1.5">
-          <div v-for="query in draft.search.queries" :key="query" class="flex items-start gap-2">
+          <div v-for="query in draft.search.advanced_queries" :key="query" class="flex items-start gap-2">
             <code class="min-w-0 flex-1 break-all font-mono text-[10.5px] text-muted">{{ query }}</code>
             <button
               type="button"
               class="dk-chip shrink-0 cursor-pointer"
-              :data-testid="`search-query-remove-${draft.search.queries.indexOf(query)}`"
-              @click="removeItem(draft.search.queries, query)"
+              :data-testid="`search-advanced-remove-${draft.search.advanced_queries.indexOf(query)}`"
+              @click="removeItem(draft.search.advanced_queries, query)"
             >
               ×
             </button>
           </div>
           <input
-            v-model="addInput.query"
+            v-model="addInput.advanced"
             class="dk-input"
             placeholder="+ QUERY"
-            data-testid="search-query-add"
-            @keyup.enter="addItem('query', draft.search.queries)"
+            data-testid="search-advanced-add"
+            @keyup.enter="addItem('advanced', draft.search.advanced_queries)"
           />
         </div>
+      </div>
+
+      <div class="col-span-2 flex flex-col gap-2 border border-white/8 bg-surface p-4 max-[1100px]:col-span-1">
+        <div>
+          <b class="block text-[13px] font-medium">Generated queries</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
+            >PREVIEW · SAME FOR DUCKDUCKGO AND SERPAPI</small
+          >
+        </div>
+        <code
+          v-for="query in generatedQueries"
+          :key="query"
+          class="break-all font-mono text-[10.5px] text-muted"
+          data-testid="generated-query"
+          >{{ query }}</code
+        >
+        <p v-if="!generatedQueries.length" class="m-0 font-mono text-[10px] uppercase tracking-[0.06em] text-dim">
+          ADD AT LEAST ONE TERM AND ONE QUERY DOMAIN
+        </p>
       </div>
 
       <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">

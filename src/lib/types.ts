@@ -112,11 +112,15 @@ export interface SourcesSettings {
   greenhouse: string[];
   lever: string[];
   workable: string[];
+  wellfound: boolean;
+  wellfound_terms: string[];
+  wellfound_use_global: boolean;
   remoteok: boolean;
   remotive: boolean;
   weworkremotely: boolean;
   jobicy: boolean;
   gupy_terms: string[];
+  gupy_use_global: boolean;
   programathor: boolean;
   himalayas: boolean;
 }
@@ -124,6 +128,11 @@ export interface SourcesSettings {
 export interface DetectedBoard {
   source: 'ashby' | 'greenhouse' | 'lever' | 'workable';
   slug: string;
+}
+
+export interface SerpApiStatus {
+  remaining: number | null;
+  plan: string | null;
 }
 
 export interface ScheduleSettings {
@@ -144,7 +153,16 @@ export interface FilterSettings {
 export interface SearchSettings {
   enabled: boolean;
   run_with_worker: boolean;
-  queries: string[];
+  provider: 'duckduckgo' | 'serpapi';
+  /** Global role terms used by the query builder, Gupy and Wellfound. */
+  terms: string[];
+  locations: string[];
+  query_domains: string[];
+  terms_override: string[];
+  use_global_terms: boolean;
+  advanced_queries: string[];
+  /** Legacy manual queries, kept for migration only. */
+  queries?: string[];
   domains: string[];
   max_pages_per_cycle: number;
 }

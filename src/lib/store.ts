@@ -489,6 +489,55 @@ export async function detectCompany(name: string) {
   }
 }
 
+export async function serpapiKeyStatus() {
+  if (!IS_TAURI) return false;
+  try {
+    return await api.serpapiKeyStatus();
+  } catch {
+    return false;
+  }
+}
+
+export async function saveSerpapiKey(key: string) {
+  if (!IS_TAURI) {
+    notify('info', 'SerpAPI key storage needs the desktop app.');
+    return false;
+  }
+  try {
+    await api.setSerpapiKey(key);
+    notify('success', 'SerpAPI key saved in the Windows keychain.');
+    return true;
+  } catch (err) {
+    notify('error', String(err));
+    return false;
+  }
+}
+
+export async function clearSerpapiKey() {
+  if (!IS_TAURI) return false;
+  try {
+    await api.clearSerpapiKey();
+    notify('success', 'SerpAPI key removed.');
+    return true;
+  } catch (err) {
+    notify('error', String(err));
+    return false;
+  }
+}
+
+export async function testSerpapiKey() {
+  if (!IS_TAURI) {
+    notify('info', 'SerpAPI test needs the desktop app.');
+    return null;
+  }
+  try {
+    return await api.testSerpapiKey();
+  } catch (err) {
+    notify('error', String(err));
+    return null;
+  }
+}
+
 /** Applies the configured minimum score / remote gate to the demo jobs. */
 function applyDemoFilters() {
   const min = demo.settings.filters.min_score;

@@ -228,7 +228,8 @@ try {
       (await cdp.count(byTestId('source-workable'))) === 1 &&
       (await cdp.count(byTestId('source-remotive'))) === 1 &&
       (await cdp.count(byTestId('source-weworkremotely'))) === 1 &&
-      (await cdp.count(byTestId('source-jobicy'))) === 1
+      (await cdp.count(byTestId('source-jobicy'))) === 1 &&
+      (await cdp.count(byTestId('source-wellfound'))) === 1
   );
 
   await cdp.click(byTestId('date-24h'));
@@ -480,6 +481,32 @@ try {
   );
   check('scoring section renders', (await cdp.count(byTestId('section-scoring'))) === 1);
   check('background section renders', (await cdp.count(byTestId('section-background'))) === 1);
+  check(
+    'discovery provider and key render',
+    (await cdp.count(byTestId('search-provider-duckduckgo'))) === 1 &&
+      (await cdp.count(byTestId('search-provider-serpapi'))) === 1 &&
+      (await cdp.count(byTestId('serpapi-key'))) === 1 &&
+      (await cdp.count(byTestId('serpapi-test'))) === 1
+  );
+  check(
+    'wellfound source renders',
+    (await cdp.count(byTestId('wellfound-toggle'))) === 1 &&
+      (await cdp.count(byTestId('wellfound-use-global'))) === 1 &&
+      (await cdp.count(byTestId('wellfound-add'))) === 1
+  );
+  check(
+    'generated queries preview renders',
+    (await cdp.count('[data-testid="generated-query"]')) > 0
+  );
+  await cdp.click(byTestId('search-provider-serpapi'));
+  await Bun.sleep(120);
+  check(
+    'provider switch selects serpapi',
+    (await cdp.eval<string>(
+      `document.querySelector('[data-testid="search-provider-serpapi"]').getAttribute('aria-pressed')`
+    )) === 'true'
+  );
+  await cdp.click(byTestId('search-provider-duckduckgo'));
   check(
     'autostart defaults on',
     (await cdp.eval<string>(

@@ -1,6 +1,7 @@
 mod commands;
 mod db;
 mod error;
+mod keychain;
 mod models;
 mod profile;
 mod score;
@@ -148,6 +149,30 @@ pub fn run() {
                 }
                 let _ = db.set_flag("locations_broadened", true);
             }
+            // One-off: manual search queries become advanced overrides; the
+            // generated queries take over from the unified terms. The old
+            // defaults are dropped so the generated queries actually run.
+            if !db.get_flag("search_terms_unified").unwrap_or(false) {
+                const LEGACY_DEFAULTS: [&str; 3] = [
+                    r#"site:jobs.lever.co ("brazil" OR "latam" OR "remote")"#,
+                    r#"site:apply.workable.com ("brazil" OR "latam" OR "remote")"#,
+                    r#"site:jobs.smartrecruiters.com ("brazil" OR "remote")"#,
+                ];
+                let mut current = db.get_settings().unwrap_or_default();
+                if !current.search.queries.is_empty() {
+                    let legacy = current
+                        .search
+                        .queries
+                        .iter()
+                        .all(|query| LEGACY_DEFAULTS.contains(&query.trim()));
+                    if !legacy && current.search.advanced_queries.is_empty() {
+                        current.search.advanced_queries = current.search.queries.clone();
+                    }
+                    current.search.queries.clear();
+                    let _ = db.save_settings(&current);
+                }
+                let _ = db.set_flag("search_terms_unified", true);
+            }
             let state = Arc::new(AppState {
                 db,
                 worker: WorkerManager::new(),
@@ -200,6 +225,11 @@ pub fn run() {
             commands::run_discovery_now,
             commands::test_notification,
             commands::detect_company,
+            commands::serpapi_key_status,
+            commands::set_serpapi_key,
+            commands::clear_serpapi_key,
+            commands::test_serpapi_key,
+            commands::preview_search_queries,
             commands::clear_jobs,
             commands::get_status,
             commands::get_runs,

@@ -90,7 +90,8 @@ cargo check
 | Remotive | `remotive.com/api/remote-jobs` | liga/desliga |
 | We Work Remotely | RSS `weworkremotely.com/categories/remote-programming-jobs.rss` | liga/desliga |
 | Jobicy | `jobicy.com/api/v2/remote-jobs` | liga/desliga |
-| **Gupy** | `portal.gupy.io/job-search/term=<termo>?page=N` (`__NEXT_DATA__`) | termos de busca |
+| **Wellfound** | páginas `/role/r/<slug>` + JSON-LD `JobPosting` da vaga | liga/desliga + roles |
+| **Gupy** | `portal.gupy.io/job-search/term=<termo>?page=N` (`__NEXT_DATA__`) | termos de busca + usar global |
 | **Programathor** | listagem `programathor.com.br/jobs?page=N` + página de detalhe | liga/desliga |
 | **Himalayas** | `himalayas.app/jobs/api` (JSON, cursor) | liga/desliga |
 
@@ -100,19 +101,37 @@ Para Lever/Workable: use **Add a company** em Settings → 01 SOURCES — o app 
 quatro ATS e adiciona o board que responder.
 
 **Brasil**: Gupy é o maior ATS do país — o worker consulta o portal público com os termos
-configurados (default: desenvolvedor, engenheiro de software, backend, frontend, full stack, dados).
-Programathor é um board brasileiro (listagem + detalhe). Himalayas é global; o adapter mantém
-só vagas abertas para Brazil/LatAm/worldwide.
+configurados (default: desenvolvedor, engenheiro de software, backend, frontend, full stack, dados,
+ou os termos globais se **Use global terms** estiver ligado). Programathor é um board brasileiro
+(listagem + detalhe). Himalayas é global; o adapter mantém só vagas abertas para
+Brazil/LatAm/worldwide.
+
+**Wellfound**: as páginas de função (`wellfound.com/role/r/<role>`) são SSR e expõem os links
+`/jobs/<id>-<slug>`; cada vaga publica `schema.org/JobPosting`, lido pelo mesmo extrator da busca.
+Roles default: software-engineer, backend-engineer, full-stack-engineer, frontend-engineer,
+devops-engineer, data-engineer. A busca é limitada a 30 detalhes e 90s por ciclo (15s por request),
+com 300ms entre páginas; falhas por role viram `warn` (a Wellfound pode bloquear via Cloudflare;
+as outras fontes seguem).
 
 Na primeira execução após esta versão, um filtro `locations_allowed` que contenha apenas
 "BRAZIL" é ampliado para `brazil, brasil, latam, remote, anywhere, worldwide` (flag
 `locations_broadened`), senão as vagas remotas globais seriam descartadas.
 
-## Discovery (DuckDuckGo, sem cadastro)
+## Discovery (DuckDuckGo grátis ou SerpAPI com key)
 
 Camada opcional em **Settings → 04 DISCOVERY**:
 
-- Queries booleanas rodadas no endpoint HTML do DuckDuckGo (`site:`, `OR`, aspas, `-termo`).
+- **Um bloco global de termos** (`terms` + `locations` + `query_domains`) gera as queries
+  booleanas: uma por domínio, ex.:
+  `site:jobs.lever.co ("rust" OR "typescript") ("brazil" OR "latam" OR "remote")`.
+  O preview no Settings mostra exatamente o que será rodado. Gupy e Wellfound usam os mesmos
+  termos globais por default, com **override** opcional por fonte (`Use global terms`).
+- `Advanced queries` substitui as queries geradas (migração copia as queries antigas para lá).
+- **Provider**: `DuckDuckGo` (grátis, sem cadastro) ou `SerpAPI` (250 buscas/mês grátis, key
+  opcional). Os dois recebem **as mesmas queries**.
+- A chave da SerpAPI fica no **Windows Credential Manager** (keychain), nunca no SQLite; o
+  Settings só mostra `CONFIGURED`/`NOT SET` e permite colar, testar e remover. **TEST KEY** lê
+  `serpapi.com/account` e mostra plano + buscas restantes.
 - Só domínios da allowlist são abertos (Lever, Workable, SmartRecruiters, Recruitee, Teamtailor,
   Breezy, Jobvite, BambooHR, Personio, Pinpoint) — é onde as páginas publicam
   `schema.org/JobPosting` em JSON-LD, então o extrator funciona sem parser por site.
@@ -121,13 +140,15 @@ Camada opcional em **Settings → 04 DISCOVERY**:
 - Limites: `max_pages_per_cycle` (default 8), 1,2s entre queries e 300ms entre páginas.
 - **Run with worker** (default `false`): com ele desligado a busca não entra nos ciclos
   automáticos. O botão **RUN DISCOVERY NOW** roda só a descoberta, criando a própria seção no log.
-- **Rate limit**: o DuckDuckGo detecta automação e devolve uma página de captcha (`cc=botnet`).
-  Ao receber isso, o provider entra em **cooldown de 30 min**, registra um `warn` com o motivo e a
-  janela restante, e grava `meta.search_cooldown_until` — reiniciar o app **não** contorna o
-  bloqueio. Durante o cooldown, `RUN DISCOVERY NOW` apenas registra “discovery skipped —
-  DuckDuckGo is cooling down…”.
-- Se o IP continuar marcado, as fontes diretas (Lever/Workable/Remotive/WWR/Jobicy) seguem
-  funcionando; a busca é só um extra para descobrir boards desconhecidos.
+- **Rate limit (DuckDuckGo)**: o provider detecta automação e devolve uma página de captcha
+  (`cc=botnet`). Ao receber isso, entra em **cooldown de 30 min**, registra um `warn` com o motivo
+  e a janela restante, e grava `meta.search_cooldown_until` — reiniciar o app **não** contorna o
+  bloqueio. O cooldown só vale quando o provider é DuckDuckGo; trocar para SerpAPI não fica preso.
+- **Erros da SerpAPI** (key inválida, cota esgotada) aparecem no log com a mensagem da API e
+  **não** ativam o cooldown do DuckDuckGo. Ao final de uma rodada com SerpAPI, o log mostra o
+  plano e quantas buscas restam.
+- Se o IP continuar marcado, as fontes diretas (Lever/Workable/Remotive/WWR/Jobicy/Wellfound)
+  seguem funcionando; a busca é só um extra para descobrir boards desconhecidos.
 
 ## Logs
 

@@ -236,6 +236,43 @@ pub struct DetectedBoard {
     pub slug: String,
 }
 
+#[derive(Serialize)]
+pub struct SerpApiStatus {
+    pub remaining: Option<i64>,
+    pub plan: Option<String>,
+}
+
+#[tauri::command]
+pub async fn serpapi_key_status() -> AppResult<bool> {
+    Ok(crate::keychain::serpapi_configured())
+}
+
+#[tauri::command]
+pub async fn set_serpapi_key(key: String) -> AppResult<()> {
+    crate::keychain::set_serpapi_key(&key)
+}
+
+#[tauri::command]
+pub async fn clear_serpapi_key() -> AppResult<()> {
+    crate::keychain::clear_serpapi_key()
+}
+
+#[tauri::command]
+pub async fn test_serpapi_key() -> AppResult<SerpApiStatus> {
+    let key = crate::keychain::serpapi_key()
+        .ok_or_else(|| AppError("SerpAPI key is not configured".into()))?;
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(12))
+        .build()?;
+    let (remaining, plan) = crate::worker::search::serpapi_account(&client, &key).await?;
+    Ok(SerpApiStatus { remaining, plan })
+}
+
+#[tauri::command]
+pub async fn preview_search_queries(settings: Settings) -> AppResult<Vec<String>> {
+    Ok(crate::worker::search::build_queries(&settings.search))
+}
+
 /// Try the company name against every supported board and return the first hit.
 #[tauri::command]
 pub async fn detect_company(name: String) -> AppResult<Option<DetectedBoard>> {

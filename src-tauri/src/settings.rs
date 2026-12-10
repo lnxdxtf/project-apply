@@ -12,15 +12,30 @@ pub struct Settings {
     pub system: SystemSettings,
 }
 
-/// Boolean discovery through DuckDuckGo, restricted to ATS domains whose job
-/// pages publish `schema.org/JobPosting` structured data.
+/// Boolean discovery through DuckDuckGo/SerpAPI, restricted to ATS domains whose
+/// job pages publish `schema.org/JobPosting` structured data.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Search {
     pub enabled: bool,
     /// Include discovery in scheduled worker cycles.
     pub run_with_worker: bool,
+    /// `duckduckgo` (free) or `serpapi` (key, 250 free searches/month).
+    pub provider: String,
+    /// Global role terms used by the query builder, Gupy and Wellfound.
+    pub terms: Vec<String>,
+    /// Locations OR-ed into every generated query.
+    pub locations: Vec<String>,
+    /// ATS domains that get their own generated query.
+    pub query_domains: Vec<String>,
+    /// Optional per-search terms override (used when `use_global_terms` is false).
+    pub terms_override: Vec<String>,
+    pub use_global_terms: bool,
+    /// When non-empty, these queries replace the generated ones.
+    pub advanced_queries: Vec<String>,
+    /// Legacy manual queries; migrated into `advanced_queries` on boot.
     pub queries: Vec<String>,
+    /// Allowlist for pages opened by the search providers.
     pub domains: Vec<String>,
     pub max_pages_per_cycle: u32,
 }
@@ -30,11 +45,25 @@ impl Default for Search {
         Self {
             enabled: true,
             run_with_worker: false,
-            queries: vec![
-                r#"site:jobs.lever.co ("brazil" OR "latam" OR "remote")"#.into(),
-                r#"site:apply.workable.com ("brazil" OR "latam" OR "remote")"#.into(),
-                r#"site:jobs.smartrecruiters.com ("brazil" OR "remote")"#.into(),
+            provider: "duckduckgo".into(),
+            terms: vec![
+                "rust".into(),
+                "node".into(),
+                "typescript".into(),
+                "backend".into(),
+                "full stack".into(),
+                "software engineer".into(),
             ],
+            locations: vec!["brazil".into(), "latam".into(), "remote".into()],
+            query_domains: vec![
+                "jobs.lever.co".into(),
+                "apply.workable.com".into(),
+                "jobs.smartrecruiters.com".into(),
+            ],
+            terms_override: Vec::new(),
+            use_global_terms: true,
+            advanced_queries: Vec::new(),
+            queries: Vec::new(),
             domains: vec![
                 "lever.co".into(),
                 "workable.com".into(),
@@ -147,8 +176,15 @@ pub struct Sources {
     pub weworkremotely: bool,
     pub jobicy: bool,
     /// Search terms used against the public Gupy portal (Brazil's largest ATS).
-    /// Empty disables the source.
+    /// Empty disables the source. Ignored when `gupy_use_global` is true.
     pub gupy_terms: Vec<String>,
+    /// Use the global search terms instead of `gupy_terms`.
+    pub gupy_use_global: bool,
+    /// Wellfound role pages (listing + JSON-LD detail).
+    pub wellfound: bool,
+    pub wellfound_terms: Vec<String>,
+    /// Use the global search terms instead of `wellfound_terms`.
+    pub wellfound_use_global: bool,
     pub programathor: bool,
     pub himalayas: bool,
 }
@@ -182,6 +218,17 @@ impl Default for Sources {
                 "full stack".into(),
                 "dados".into(),
             ],
+            gupy_use_global: false,
+            wellfound: true,
+            wellfound_terms: vec![
+                "software-engineer".into(),
+                "backend-engineer".into(),
+                "full-stack-engineer".into(),
+                "frontend-engineer".into(),
+                "devops-engineer".into(),
+                "data-engineer".into(),
+            ],
+            wellfound_use_global: false,
             programathor: true,
             himalayas: true,
         }

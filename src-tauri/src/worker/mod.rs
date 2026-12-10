@@ -433,6 +433,7 @@ enum SourceKind {
     Greenhouse(String),
     Lever(String),
     Workable(String),
+    Wellfound(Vec<String>),
     RemoteOk,
     Remotive,
     WeWorkRemotely,
@@ -483,10 +484,31 @@ fn planned_sources(settings: &crate::settings::Settings) -> Vec<(String, SourceK
     if settings.sources.jobicy {
         planned.push(("jobicy".into(), SourceKind::Jobicy));
     }
-    for term in &settings.sources.gupy_terms {
+    let gupy_terms: &[String] = if settings.sources.gupy_use_global {
+        &settings.search.terms
+    } else {
+        &settings.sources.gupy_terms
+    };
+    for term in gupy_terms {
         let term = term.trim();
         if !term.is_empty() {
             planned.push((format!("gupy:{term}"), SourceKind::Gupy(term.to_string())));
+        }
+    }
+    if settings.sources.wellfound {
+        let wellfound_terms: Vec<String> = if settings.sources.wellfound_use_global {
+            settings
+                .search
+                .terms
+                .iter()
+                .map(|term| sources::role_slug(term))
+                .filter(|term| !term.is_empty())
+                .collect()
+        } else {
+            settings.sources.wellfound_terms.clone()
+        };
+        if !wellfound_terms.is_empty() {
+            planned.push(("wellfound".into(), SourceKind::Wellfound(wellfound_terms)));
         }
     }
     if settings.sources.programathor {
@@ -497,7 +519,7 @@ fn planned_sources(settings: &crate::settings::Settings) -> Vec<(String, SourceK
     }
     if settings.search.enabled && settings.search.run_with_worker {
         planned.push((
-            "search:ddg".into(),
+            format!("search:{}", settings.search.provider),
             SourceKind::Search(Box::new(settings.search.clone())),
         ));
     }
@@ -505,7 +527,7 @@ fn planned_sources(settings: &crate::settings::Settings) -> Vec<(String, SourceK
     planned
 }
 
-/// Discovery-only run (DuckDuckGo), triggered manually from Settings.
+/// Discovery-only run (DuckDuckGo or SerpAPI), triggered manually from Settings.
 pub async fn run_discovery(app: AppHandle, state: Arc<AppState>) -> AppResult<()> {
     if state
         .worker
@@ -557,27 +579,33 @@ async fn run_discovery_inner(app: &AppHandle, state: &Arc<AppState>) -> AppResul
     let db = &state.db;
     let settings = db.get_settings()?;
     let profile = db.get_profile()?;
-    let scope = "search:ddg";
+    let scope = if settings.search.provider == "serpapi" {
+        "search:serpapi"
+    } else {
+        "search:ddg"
+    };
 
-    // A previous block survives restarts: honour it before starting a run.
-    if let Ok(Some(until)) = db.get_meta("search_cooldown_until") {
-        if let Ok(parsed) = DateTime::parse_from_rfc3339(&until) {
-            let timestamp = parsed.with_timezone(&Utc).timestamp();
-            if timestamp > Utc::now().timestamp() {
-                search::restore_cooldown(timestamp);
+    // A previous DDG block survives restarts: honour it before starting a run.
+    if settings.search.provider == "duckduckgo" {
+        if let Ok(Some(until)) = db.get_meta("search_cooldown_until") {
+            if let Ok(parsed) = DateTime::parse_from_rfc3339(&until) {
+                let timestamp = parsed.with_timezone(&Utc).timestamp();
+                if timestamp > Utc::now().timestamp() {
+                    search::restore_cooldown(timestamp);
+                }
             }
         }
-    }
-    if let Some(reason) = search::cooling_down() {
-        log(
-            app,
-            db,
-            "warn",
-            scope,
-            format!("discovery skipped — {reason}"),
-            None,
-        );
-        return Ok(());
+        if let Some(reason) = search::cooling_down() {
+            log(
+                app,
+                db,
+                "warn",
+                scope,
+                format!("discovery skipped — {reason}"),
+                None,
+            );
+            return Ok(());
+        }
     }
 
     let run_id = db.start_run("discovery")?;
@@ -598,7 +626,11 @@ async fn run_discovery_inner(app: &AppHandle, state: &Arc<AppState>) -> AppResul
         run_id,
         "running",
         scope,
-        "querying DuckDuckGo…",
+        if settings.search.provider == "serpapi" {
+            "querying SerpAPI…"
+        } else {
+            "querying DuckDuckGo…"
+        },
         None,
     );
 
@@ -614,7 +646,9 @@ async fn run_discovery_inner(app: &AppHandle, state: &Arc<AppState>) -> AppResul
     let mut notifiable: Vec<Job> = Vec::new();
     match search::discover(&client, &settings.search).await {
         Ok(jobs) => {
-            let _ = db.set_meta("search_cooldown_until", "");
+            if settings.search.provider == "duckduckgo" {
+                let _ = db.set_meta("search_cooldown_until", "");
+            }
             let found = jobs.len() as u32;
             summary.fetched = found;
             for normalized in jobs {
@@ -647,13 +681,34 @@ async fn run_discovery_inner(app: &AppHandle, state: &Arc<AppState>) -> AppResul
                 ),
                 None,
             );
+            if settings.search.provider == "serpapi" {
+                if let Some(key) = crate::keychain::serpapi_key() {
+                    if let Ok((remaining, plan)) = search::serpapi_account(&client, &key).await {
+                        log_run(
+                            app,
+                            db,
+                            run_id,
+                            "ok",
+                            scope,
+                            format!(
+                                "serpapi {} · {} search(es) left",
+                                plan.unwrap_or_else(|| "plan".into()),
+                                remaining
+                                    .map(|value| value.to_string())
+                                    .unwrap_or_else(|| "?".into())
+                            ),
+                            None,
+                        );
+                    }
+                }
+            }
         }
         Err(err) => {
             let message = err.to_string();
             let cooling = message.contains("cooling down")
                 || message.contains("on cooldown")
                 || message.contains("blocked");
-            if cooling {
+            if cooling && settings.search.provider == "duckduckgo" {
                 let until = search::cooldown_until();
                 if until > Utc::now().timestamp() {
                     if let Some(date) = DateTime::<Utc>::from_timestamp(until, 0) {
@@ -758,6 +813,13 @@ async fn fetch_source(
                 .map_err(|e| e.to_string());
             (label, result)
         }
+        SourceKind::Wellfound(terms) => {
+            let result =
+                fetch_with_retry!(sources::fetch_wellfound(&client, &terms, limit.min(30)))
+                    .map(|jobs| sources::dedupe(jobs))
+                    .map_err(|e| e.to_string());
+            ("wellfound".to_string(), result)
+        }
         SourceKind::RemoteOk => {
             let result = fetch_with_retry!(sources::fetch_remoteok(&client, limit))
                 .map(|jobs| sources::dedupe(jobs))
@@ -802,11 +864,12 @@ async fn fetch_source(
             ("himalayas".to_string(), result)
         }
         SourceKind::Search(config) => {
+            let label = format!("search:{}", config.provider);
             let result = search::discover(&client, &config)
                 .await
                 .map(|jobs| sources::dedupe(jobs))
                 .map_err(|e| e.to_string());
-            ("search:ddg".to_string(), result)
+            (label, result)
         }
     }
 }
