@@ -488,8 +488,10 @@ fn planned_sources(settings: &crate::settings::Settings) -> Vec<(String, SourceK
     if settings.sources.jobicy {
         planned.push(("jobicy".into(), SourceKind::Jobicy));
     }
-    for term in terms::for_gupy(&settings.search.terms) {
-        planned.push((format!("gupy:{term}"), SourceKind::Gupy(term)));
+    if settings.sources.gupy {
+        for term in terms::for_gupy(&settings.search.terms) {
+            planned.push((format!("gupy:{term}"), SourceKind::Gupy(term)));
+        }
     }
     if settings.sources.wellfound {
         let roles = terms::for_wellfound(&settings.search.terms);
@@ -1069,4 +1071,34 @@ pub fn spawn_scheduler(app: AppHandle, state: Arc<AppState>) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn labels(settings: &crate::settings::Settings) -> Vec<String> {
+        planned_sources(settings)
+            .into_iter()
+            .map(|(label, _)| label)
+            .collect()
+    }
+
+    #[test]
+    fn gupy_toggle_disables_the_source() {
+        let mut settings = crate::settings::Settings::default();
+        settings.sources.gupy = false;
+        assert!(
+            !labels(&settings)
+                .iter()
+                .any(|label| label.starts_with("gupy:"))
+        );
+
+        settings.sources.gupy = true;
+        assert!(
+            labels(&settings)
+                .iter()
+                .any(|label| label.starts_with("gupy:"))
+        );
+    }
 }

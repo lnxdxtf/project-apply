@@ -61,6 +61,7 @@ const defaultSettings = (): Settings => ({
     lever: ['supermove', 'bluecoding'],
     workable: ['huggingface'],
     wellfound: true,
+    gupy: true,
     remoteok: true,
     remotive: true,
     weworkremotely: true,

@@ -113,6 +113,7 @@ export interface SourcesSettings {
   lever: string[];
   workable: string[];
   wellfound: boolean;
+  gupy: boolean;
   remoteok: boolean;
   remotive: boolean;
   weworkremotely: boolean;

@@ -243,7 +243,7 @@ async function toggleRemoteOnly() {
     <!-- row 2: score + date + sources + remote -->
     <div class="flex flex-wrap items-center gap-5">
       <div class="flex items-center gap-3" data-testid="min-score-control">
-        <span class="dk-lbl" title="View filter: hides rows in this list, it does not change job statuses"
+        <span class="dk-lbl" title="View filter: hides rows in this list, it does not change job statuses or saved filter rules"
           >MIN SCORE · VIEW</span
         >
         <span class="font-mono text-[10.5px] tabular text-paper" data-testid="min-score-value">{{

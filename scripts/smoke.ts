@@ -494,6 +494,23 @@ try {
       (await cdp.count(byTestId('wellfound-use-global'))) === 0 &&
       (await cdp.count(byTestId('wellfound-add'))) === 0
   );
+  check('gupy source has its own switch', (await cdp.count(byTestId('gupy-toggle'))) === 1);
+  check(
+    'terms live inside the sources section',
+    (await cdp.eval<string>(
+      `String(!!document.querySelector('[data-testid="section-sources"] [data-testid="search-term-add"]'))`
+    )) === 'true' &&
+      (await cdp.eval<string>(
+        `String(!!document.querySelector('[data-testid="section-sources"] [data-testid="source-terms-preview"]'))`
+      )) === 'true'
+  );
+  check(
+    'sections are wrapped with the accent border',
+    (await cdp.count('[data-testid="section-sources"].dk-section')) === 1 &&
+      (await cdp.count('[data-testid="section-filters"].dk-section')) === 1
+  );
+  const filtersText = ((await cdp.text(byTestId('section-filters'))) ?? '').toUpperCase();
+  check('filter rules explain the persisted behaviour', filtersText.includes('RESCORE'), filtersText.slice(0, 60));
   check(
     'single term list has a source preview',
     (await cdp.count(byTestId('search-term-add'))) === 1 &&

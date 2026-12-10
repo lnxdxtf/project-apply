@@ -190,7 +190,9 @@ pub fn build_queries(config: &crate::settings::Search) -> Vec<String> {
     queries
 }
 
-/// SerpAPI (Google results) for one boolean query.
+/// SerpAPI (Google results) for one boolean query. `gl=us`/`hl=en` on purpose:
+/// google.com.br returns zero results for English ATS pages even when the
+/// query is valid.
 pub async fn serpapi(client: &Client, key: &str, query: &str) -> AppResult<Vec<SearchHit>> {
     if key.trim().is_empty() {
         return Err(AppError(
@@ -203,8 +205,8 @@ pub async fn serpapi(client: &Client, key: &str, query: &str) -> AppResult<Vec<S
             ("engine", "google"),
             ("q", query),
             ("num", "20"),
-            ("gl", "br"),
-            ("hl", "pt-br"),
+            ("gl", "us"),
+            ("hl", "en"),
             ("api_key", key),
         ],
     )
@@ -217,12 +219,24 @@ pub async fn serpapi(client: &Client, key: &str, query: &str) -> AppResult<Vec<S
             .get("error")
             .and_then(|value| value.as_str())
             .unwrap_or("request failed");
-        return Err(AppError(format!("SerpAPI HTTP {status}: {message}")));
+        return Err(AppError(format!(
+            "SerpAPI HTTP {status}: {message} (query: {query})"
+        )));
     }
     if let Some(message) = json.get("error").and_then(|value| value.as_str()) {
-        return Err(AppError(format!("SerpAPI: {message}")));
+        // SerpAPI reports "no results" as an error; that is not a failure.
+        if is_empty_result_error(message) {
+            return Ok(Vec::new());
+        }
+        return Err(AppError(format!("SerpAPI: {message} (query: {query})")));
     }
     Ok(parse_serpapi_results(&json))
+}
+
+fn is_empty_result_error(message: &str) -> bool {
+    message.contains("hasn't returned any results")
+        || message.contains("didn't return any results")
+        || message.contains("has not returned any results")
 }
 
 /// Reads the account plan/quota from SerpAPI (free endpoint, not a search).
@@ -403,6 +417,40 @@ mod tests {
         let hits = parse_serpapi_results(&json);
         assert_eq!(hits.len(), 2);
         assert_eq!(hits[0].url, "https://jobs.lever.co/acme/1");
+    }
+
+    #[test]
+    fn recognizes_empty_serpapi_errors() {
+        assert!(is_empty_result_error(
+            "Google hasn't returned any results for this query."
+        ));
+        assert!(is_empty_result_error(
+            "Google didn't return any results for this query."
+        ));
+        assert!(!is_empty_result_error("Invalid API key"));
+    }
+
+    #[tokio::test]
+    #[ignore = "network"]
+    async fn debug_serpapi_queries() {
+        let Some(key) = crate::keychain::serpapi_key() else {
+            println!("no SerpAPI key configured");
+            return;
+        };
+        let client = reqwest::Client::new();
+        if let Ok((remaining, plan)) = serpapi_account(&client, &key).await {
+            println!("plan {plan:?} · remaining {remaining:?}");
+        }
+        let queries = [
+            r#"site:jobs.lever.co "software engineer""#,
+            r#"site:jobs.lever.co ("software engineer" OR "backend") ("brazil" OR "remote")"#,
+        ];
+        for query in queries {
+            match serpapi(&client, &key, query).await {
+                Ok(hits) => println!("{query} -> {} hit(s)", hits.len()),
+                Err(error) => println!("{query} -> ERR {error}"),
+            }
+        }
     }
 
     #[test]

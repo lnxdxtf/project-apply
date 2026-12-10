@@ -170,7 +170,8 @@ pub struct Sources {
     pub remotive: bool,
     pub weworkremotely: bool,
     pub jobicy: bool,
-    /// Wellfound role pages (listing + JSON-LD detail).
+    /// Search-driven sources (terms are translated per source).
+    pub gupy: bool,
     pub wellfound: bool,
     pub programathor: bool,
     pub himalayas: bool,
@@ -197,6 +198,7 @@ impl Default for Sources {
             remotive: true,
             weworkremotely: true,
             jobicy: true,
+            gupy: true,
             wellfound: true,
             programathor: true,
             himalayas: true,

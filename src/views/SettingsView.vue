@@ -1,6 +1,8 @@
 ﻿<script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
 
+import SettingsSection from '../components/SettingsSection.vue';
+
 import { clearJobs, clearLogs, detectCompany, previewSourceTerms, rescoreAll, runDiscovery, saveSettings, splitList, state, testNotification, clearSerpapiKey, saveSerpapiKey, serpapiKeyStatus, testSerpapiKey } from '../lib/store';
 import type { Settings, SourceTermsPreview } from '../lib/types';
 
@@ -25,6 +27,7 @@ const draft = reactive<Settings>({
     lever: [],
     workable: [],
     wellfound: true,
+    gupy: true,
     remoteok: true,
     remotive: true,
     weworkremotely: true,
@@ -276,12 +279,171 @@ async function save() {
     </div>
 
     <!-- 01 SOURCES -->
-    <div class="mt-8 flex items-baseline gap-3 border-b border-white/8 pb-2.5" data-testid="section-sources">
-      <b class="font-mono text-[10px] tracking-[0.14em] text-lime">01</b>
-      <h2 class="m-0 text-[16px] font-semibold uppercase tracking-[0.04em]">SOURCES</h2>
-    </div>
+    <SettingsSection index="01" title="SOURCES" accent="var(--color-lime)" testid="section-sources">
 
     <div class="grid grid-cols-2 gap-3 max-[1100px]:grid-cols-1">
+      <div class="dk-group-label col-span-2 max-[1100px]:col-span-1">DISCOVERY QUERY</div>
+
+      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Search terms</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
+            >ONE LIST · TRANSLATED PER SOURCE (SEARCH, GUPY, WELLFOUND, REMOTEOK)</small
+          >
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button
+            v-for="term in draft.search.terms"
+            :key="term"
+            type="button"
+            class="dk-chip dk-chip-lime"
+            :data-testid="`search-term-${term}`"
+            @click="removeItem(draft.search.terms, term)"
+          >
+            {{ term }} ×
+          </button>
+          <input
+            v-model="addInput.term"
+            class="dk-input w-[130px]"
+            placeholder="+ TERM"
+            data-testid="search-term-add"
+            @keyup.enter="addItem('term', draft.search.terms)"
+          />
+        </div>
+        <div class="flex flex-col gap-1 border-t border-white/8 pt-2" data-testid="source-terms-preview">
+          <div v-if="sourcePreview" class="flex flex-col gap-1">
+            <div class="flex gap-2 font-mono text-[10px]">
+              <span class="w-[150px] shrink-0 uppercase tracking-[0.06em] text-dim">GUPY (PT)</span>
+              <span class="min-w-0 break-words text-muted" data-testid="preview-gupy">{{
+                sourcePreview.gupy.join(' · ') || '—'
+              }}</span>
+            </div>
+            <div class="flex gap-2 font-mono text-[10px]">
+              <span class="w-[150px] shrink-0 uppercase tracking-[0.06em] text-dim">WELLFOUND (ROLES)</span>
+              <span class="min-w-0 break-words text-muted" data-testid="preview-wellfound">{{
+                sourcePreview.wellfound.join(' · ') || '—'
+              }}</span>
+            </div>
+            <div class="flex gap-2 font-mono text-[10px]">
+              <span class="w-[150px] shrink-0 uppercase tracking-[0.06em] text-dim">REMOTEOK (TAGS)</span>
+              <span class="min-w-0 break-words text-muted" data-testid="preview-remoteok">{{
+                sourcePreview.remoteok.join(' · ') || '—'
+              }}</span>
+            </div>
+          </div>
+          <p v-else class="m-0 font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">
+            TRANSLATION PREVIEW AVAILABLE IN THE DESKTOP APP
+          </p>
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Query locations</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
+            >OR-ED INTO EVERY GENERATED QUERY</small
+          >
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button
+            v-for="location in draft.search.locations"
+            :key="location"
+            type="button"
+            class="dk-chip"
+            :data-testid="`search-location-${location}`"
+            @click="removeItem(draft.search.locations, location)"
+          >
+            {{ location }} ×
+          </button>
+          <input
+            v-model="addInput.queryLocation"
+            class="dk-input w-[130px]"
+            placeholder="+ LOCATION"
+            data-testid="search-location-add"
+            @keyup.enter="addItem('queryLocation', draft.search.locations)"
+          />
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Site filters</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
+            >ONE QUERY PER DOMAIN · BECOMES site: IN THE SEARCH</small
+          >
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button
+            v-for="domain in draft.search.query_domains"
+            :key="domain"
+            type="button"
+            class="dk-chip"
+            :data-testid="`search-query-domain-${domain}`"
+            @click="removeItem(draft.search.query_domains, domain)"
+          >
+            {{ domain }} ×
+          </button>
+          <input
+            v-model="addInput.queryDomain"
+            class="dk-input w-[170px]"
+            placeholder="+ jobs.lever.co"
+            data-testid="search-query-domain-add"
+            @keyup.enter="addItem('queryDomain', draft.search.query_domains)"
+          />
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Advanced queries</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
+            >OPTIONAL · REPLACE THE GENERATED ONES</small
+          >
+        </div>
+        <div class="flex flex-col gap-1.5">
+          <div v-for="query in draft.search.advanced_queries" :key="query" class="flex items-start gap-2">
+            <code class="min-w-0 flex-1 break-all font-mono text-[10.5px] text-muted">{{ query }}</code>
+            <button
+              type="button"
+              class="dk-chip shrink-0 cursor-pointer"
+              :data-testid="`search-advanced-remove-${draft.search.advanced_queries.indexOf(query)}`"
+              @click="removeItem(draft.search.advanced_queries, query)"
+            >
+              ×
+            </button>
+          </div>
+          <input
+            v-model="addInput.advanced"
+            class="dk-input"
+            placeholder="+ QUERY"
+            data-testid="search-advanced-add"
+            @keyup.enter="addItem('advanced', draft.search.advanced_queries)"
+          />
+        </div>
+      </div>
+
+      <div class="col-span-2 flex flex-col gap-2 border border-white/8 bg-surface p-4 max-[1100px]:col-span-1">
+        <div>
+          <b class="block text-[13px] font-medium">Generated queries</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
+            >PREVIEW · SAME FOR DUCKDUCKGO AND SERPAPI</small
+          >
+        </div>
+        <code
+          v-for="query in generatedQueries"
+          :key="query"
+          class="break-all font-mono text-[10.5px] text-muted"
+          data-testid="generated-query"
+          >{{ query }}</code
+        >
+        <p v-if="!generatedQueries.length" class="m-0 font-mono text-[10px] uppercase tracking-[0.06em] text-dim">
+          ADD AT LEAST ONE TERM AND ONE QUERY DOMAIN
+        </p>
+      </div>
+
+
+      <div class="dk-group-label col-span-2 max-[1100px]:col-span-1">ATS BOARDS</div>
+
       <div class="col-span-2 flex flex-col gap-2 border border-white/8 bg-surface p-4 max-[1100px]:col-span-1">
         <div>
           <b class="block text-[13px] font-medium">Add a company</b>
@@ -413,21 +575,63 @@ async function save() {
         </div>
       </div>
 
+      <div class="dk-group-label col-span-2 max-[1100px]:col-span-1">TERM-DRIVEN SOURCES</div>
+
+      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Gupy</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">PUBLIC PORTAL · PT TERMS DERIVED FROM SEARCH TERMS</small>
+        </div>
+        <div class="flex items-center justify-between gap-4">
+          <small class="font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">ENABLED</small>
+          <button
+            type="button"
+            class="dk-toggle"
+            :class="{ on: draft.sources.gupy }"
+            :aria-pressed="draft.sources.gupy"
+            aria-label="Gupy"
+            data-testid="gupy-toggle"
+            @click="draft.sources.gupy = !draft.sources.gupy"
+          ></button>
+        </div>
+      </div>
+
       <div class="flex items-center justify-between gap-4 border border-white/8 bg-surface p-4">
         <div>
-          <b class="block text-[13px] font-medium">RemoteOK feed</b>
-          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">PUBLIC FEED · POLLED EVERY CYCLE</small>
+          <b class="block text-[13px] font-medium">RemoteOK</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">TAGS FROM SEARCH TERMS · FALLS BACK TO FULL FEED</small>
         </div>
         <button
           type="button"
           class="dk-toggle"
           :class="{ on: draft.sources.remoteok }"
           :aria-pressed="draft.sources.remoteok"
-          aria-label="RemoteOK feed"
+          aria-label="RemoteOK"
           data-testid="remoteok-toggle"
           @click="draft.sources.remoteok = !draft.sources.remoteok"
         ></button>
       </div>
+
+      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Wellfound</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">ROLE PAGES + JSON-LD · ROLES COME FROM SEARCH TERMS</small>
+        </div>
+        <div class="flex items-center justify-between gap-4">
+          <small class="font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">ENABLED</small>
+          <button
+            type="button"
+            class="dk-toggle"
+            :class="{ on: draft.sources.wellfound }"
+            :aria-pressed="draft.sources.wellfound"
+            aria-label="Wellfound"
+            data-testid="wellfound-toggle"
+            @click="draft.sources.wellfound = !draft.sources.wellfound"
+          ></button>
+        </div>
+      </div>
+
+      <div class="dk-group-label col-span-2 max-[1100px]:col-span-1">GLOBAL FEEDS</div>
 
       <div class="flex items-center justify-between gap-4 border border-white/8 bg-surface p-4">
         <div>
@@ -477,25 +681,6 @@ async function save() {
         ></button>
       </div>
 
-      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
-        <div>
-          <b class="block text-[13px] font-medium">Wellfound</b>
-          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">ROLE PAGES + JSON-LD · ROLES COME FROM SEARCH TERMS</small>
-        </div>
-        <div class="flex items-center justify-between gap-4">
-          <small class="font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">ENABLED</small>
-          <button
-            type="button"
-            class="dk-toggle"
-            :class="{ on: draft.sources.wellfound }"
-            :aria-pressed="draft.sources.wellfound"
-            aria-label="Wellfound"
-            data-testid="wellfound-toggle"
-            @click="draft.sources.wellfound = !draft.sources.wellfound"
-          ></button>
-        </div>
-      </div>
-
       <div class="flex items-center justify-between gap-4 border border-white/8 bg-surface p-4">
         <div>
           <b class="block text-[13px] font-medium">Programathor</b>
@@ -529,11 +714,10 @@ async function save() {
       </div>
     </div>
 
+    </SettingsSection>
+
     <!-- 02 SCHEDULE -->
-    <div class="mt-8 flex items-baseline gap-3 border-b border-white/8 pb-2.5" data-testid="section-schedule">
-      <b class="font-mono text-[10px] tracking-[0.14em] text-lime">02</b>
-      <h2 class="m-0 text-[16px] font-semibold uppercase tracking-[0.04em]">SCHEDULE</h2>
-    </div>
+    <SettingsSection index="02" title="SCHEDULE" accent="var(--color-blue)" testid="section-schedule">
 
     <div class="grid grid-cols-2 gap-3 max-[1100px]:grid-cols-1">
       <div class="flex items-center justify-between gap-4 border border-white/8 bg-surface p-4">
@@ -583,13 +767,25 @@ async function save() {
       </div>
     </div>
 
+    </SettingsSection>
+
     <!-- 03 FILTERS -->
-    <div class="mt-8 flex items-baseline gap-3 border-b border-white/8 pb-2.5" data-testid="section-filters">
-      <b class="font-mono text-[10px] tracking-[0.14em] text-lime">03</b>
-      <h2 class="m-0 text-[16px] font-semibold uppercase tracking-[0.04em]">FILTERS</h2>
-    </div>
+    <SettingsSection index="03" title="FILTER RULES" accent="var(--color-amber)" testid="section-filters">
+      <template #note>
+        <span class="ml-auto hidden font-mono text-[9px] uppercase tracking-[0.06em] text-dim min-[700px]:inline"
+          >PERSISTED · RESCORES EVERY STORED ROLE ON SAVE</span
+        >
+      </template>
 
     <div class="grid grid-cols-2 gap-3 max-[1100px]:grid-cols-1">
+      <div class="col-span-2 flex flex-col gap-1.5 border border-white/8 bg-surface p-4 max-[1100px]:col-span-1">
+        <b class="block text-[13px] font-medium">What this does</b>
+        <small class="block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">
+          THESE RULES ARE PERSISTED AND RESCORE EVERY STORED ROLE ON SAVE. FAILING ROLES STAY STORED AS
+          FILTERED_OUT. THE FILTER BAR ON THE JOBS VIEW ONLY CHANGES WHAT YOU SEE.
+        </small>
+      </div>
+      <div class="dk-group-label col-span-2 max-[1100px]:col-span-1">ELIGIBILITY</div>
       <div class="flex items-center justify-between gap-4 border border-white/8 bg-surface p-4">
         <div>
           <b class="block text-[13px] font-medium">Remote only</b>
@@ -604,29 +800,6 @@ async function save() {
           data-testid="remote-only-toggle"
           @click="draft.filters.remote_only = !draft.filters.remote_only"
         ></button>
-      </div>
-
-      <div class="flex items-center justify-between gap-4 border border-white/8 bg-surface p-4">
-        <div>
-          <b class="block text-[13px] font-medium">Minimum score</b>
-          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">BELOW THIS THE ROLE IS KEPT AS FILTERED</small>
-        </div>
-        <div class="flex items-center gap-3">
-          <span class="font-mono text-[10.5px] tabular text-paper" data-testid="settings-min-score">{{ minScore.toFixed(1) }}</span>
-          <span class="dk-ticks" role="group" aria-label="Minimum score">
-            <button
-              v-for="tick in 10"
-              :key="tick"
-              type="button"
-              class="dk-tick"
-              :class="{ on: minScore >= tick }"
-              :data-testid="`settings-min-score-tick-${tick}`"
-              :aria-label="`Minimum score ${tick}`"
-              :aria-pressed="minScore >= tick"
-              @click="setMinScore(tick)"
-            ></button>
-          </span>
-        </div>
       </div>
 
       <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
@@ -728,13 +901,43 @@ async function save() {
           />
         </div>
       </div>
+
+      <div class="dk-group-label col-span-2 max-[1100px]:col-span-1">SCORE GATE</div>
+
+      <div class="flex items-center justify-between gap-4 border border-white/8 bg-surface p-4">
+        <div>
+          <b class="block text-[13px] font-medium">Minimum score</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">BELOW THIS THE ROLE IS MARKED FILTERED (STILL STORED)</small>
+        </div>
+        <div class="flex items-center gap-3">
+          <span class="font-mono text-[10.5px] tabular text-paper" data-testid="settings-min-score">{{ minScore.toFixed(1) }}</span>
+          <span class="dk-ticks" role="group" aria-label="Minimum score">
+            <button
+              v-for="tick in 10"
+              :key="tick"
+              type="button"
+              class="dk-tick"
+              :class="{ on: minScore >= tick }"
+              :data-testid="`settings-min-score-tick-${tick}`"
+              :aria-label="`Minimum score ${tick}`"
+              :aria-pressed="minScore >= tick"
+              @click="setMinScore(tick)"
+            ></button>
+          </span>
+        </div>
+      </div>
+
     </div>
 
+    </SettingsSection>
+
     <!-- 04 DISCOVERY -->
-    <div class="mt-8 flex items-baseline gap-3 border-b border-white/8 pb-2.5" data-testid="section-search">
-      <b class="font-mono text-[10px] tracking-[0.14em] text-lime">04</b>
-      <h2 class="m-0 text-[16px] font-semibold uppercase tracking-[0.04em]">DISCOVERY</h2>
-    </div>
+    <SettingsSection index="04" title="DISCOVERY" accent="var(--color-blue)" testid="section-search">
+      <template #note>
+        <span class="ml-auto hidden font-mono text-[9px] uppercase tracking-[0.06em] text-dim min-[700px]:inline"
+          >QUERIES ARE BUILT IN 01 SOURCES</span
+        >
+      </template>
 
     <div class="grid grid-cols-2 gap-3 max-[1100px]:grid-cols-1">
       <div class="flex items-center justify-between gap-4 border border-white/8 bg-surface p-4">
@@ -851,164 +1054,7 @@ async function save() {
 
       <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
         <div>
-          <b class="block text-[13px] font-medium">Search terms</b>
-          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
-            >ONE LIST · TRANSLATED PER SOURCE (SEARCH, GUPY, WELLFOUND, REMOTEOK)</small
-          >
-        </div>
-        <div class="flex flex-wrap items-center gap-1.5">
-          <button
-            v-for="term in draft.search.terms"
-            :key="term"
-            type="button"
-            class="dk-chip dk-chip-lime"
-            :data-testid="`search-term-${term}`"
-            @click="removeItem(draft.search.terms, term)"
-          >
-            {{ term }} ×
-          </button>
-          <input
-            v-model="addInput.term"
-            class="dk-input w-[130px]"
-            placeholder="+ TERM"
-            data-testid="search-term-add"
-            @keyup.enter="addItem('term', draft.search.terms)"
-          />
-        </div>
-        <div class="flex flex-col gap-1 border-t border-white/8 pt-2" data-testid="source-terms-preview">
-          <div v-if="sourcePreview" class="flex flex-col gap-1">
-            <div class="flex gap-2 font-mono text-[10px]">
-              <span class="w-[150px] shrink-0 uppercase tracking-[0.06em] text-dim">GUPY (PT)</span>
-              <span class="min-w-0 break-words text-muted" data-testid="preview-gupy">{{
-                sourcePreview.gupy.join(' · ') || '—'
-              }}</span>
-            </div>
-            <div class="flex gap-2 font-mono text-[10px]">
-              <span class="w-[150px] shrink-0 uppercase tracking-[0.06em] text-dim">WELLFOUND (ROLES)</span>
-              <span class="min-w-0 break-words text-muted" data-testid="preview-wellfound">{{
-                sourcePreview.wellfound.join(' · ') || '—'
-              }}</span>
-            </div>
-            <div class="flex gap-2 font-mono text-[10px]">
-              <span class="w-[150px] shrink-0 uppercase tracking-[0.06em] text-dim">REMOTEOK (TAGS)</span>
-              <span class="min-w-0 break-words text-muted" data-testid="preview-remoteok">{{
-                sourcePreview.remoteok.join(' · ') || '—'
-              }}</span>
-            </div>
-          </div>
-          <p v-else class="m-0 font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">
-            TRANSLATION PREVIEW AVAILABLE IN THE DESKTOP APP
-          </p>
-        </div>
-      </div>
-
-      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
-        <div>
-          <b class="block text-[13px] font-medium">Query locations</b>
-          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
-            >OR-ED INTO EVERY GENERATED QUERY</small
-          >
-        </div>
-        <div class="flex flex-wrap items-center gap-1.5">
-          <button
-            v-for="location in draft.search.locations"
-            :key="location"
-            type="button"
-            class="dk-chip"
-            :data-testid="`search-location-${location}`"
-            @click="removeItem(draft.search.locations, location)"
-          >
-            {{ location }} ×
-          </button>
-          <input
-            v-model="addInput.queryLocation"
-            class="dk-input w-[130px]"
-            placeholder="+ LOCATION"
-            data-testid="search-location-add"
-            @keyup.enter="addItem('queryLocation', draft.search.locations)"
-          />
-        </div>
-      </div>
-
-      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
-        <div>
-          <b class="block text-[13px] font-medium">Query domains</b>
-          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
-            >ONE QUERY PER DOMAIN (SERPAPI QUOTA)</small
-          >
-        </div>
-        <div class="flex flex-wrap items-center gap-1.5">
-          <button
-            v-for="domain in draft.search.query_domains"
-            :key="domain"
-            type="button"
-            class="dk-chip"
-            :data-testid="`search-query-domain-${domain}`"
-            @click="removeItem(draft.search.query_domains, domain)"
-          >
-            {{ domain }} ×
-          </button>
-          <input
-            v-model="addInput.queryDomain"
-            class="dk-input w-[170px]"
-            placeholder="+ jobs.lever.co"
-            data-testid="search-query-domain-add"
-            @keyup.enter="addItem('queryDomain', draft.search.query_domains)"
-          />
-        </div>
-      </div>
-
-      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
-        <div>
-          <b class="block text-[13px] font-medium">Advanced queries</b>
-          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
-            >OPTIONAL · REPLACE THE GENERATED ONES</small
-          >
-        </div>
-        <div class="flex flex-col gap-1.5">
-          <div v-for="query in draft.search.advanced_queries" :key="query" class="flex items-start gap-2">
-            <code class="min-w-0 flex-1 break-all font-mono text-[10.5px] text-muted">{{ query }}</code>
-            <button
-              type="button"
-              class="dk-chip shrink-0 cursor-pointer"
-              :data-testid="`search-advanced-remove-${draft.search.advanced_queries.indexOf(query)}`"
-              @click="removeItem(draft.search.advanced_queries, query)"
-            >
-              ×
-            </button>
-          </div>
-          <input
-            v-model="addInput.advanced"
-            class="dk-input"
-            placeholder="+ QUERY"
-            data-testid="search-advanced-add"
-            @keyup.enter="addItem('advanced', draft.search.advanced_queries)"
-          />
-        </div>
-      </div>
-
-      <div class="col-span-2 flex flex-col gap-2 border border-white/8 bg-surface p-4 max-[1100px]:col-span-1">
-        <div>
-          <b class="block text-[13px] font-medium">Generated queries</b>
-          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
-            >PREVIEW · SAME FOR DUCKDUCKGO AND SERPAPI</small
-          >
-        </div>
-        <code
-          v-for="query in generatedQueries"
-          :key="query"
-          class="break-all font-mono text-[10.5px] text-muted"
-          data-testid="generated-query"
-          >{{ query }}</code
-        >
-        <p v-if="!generatedQueries.length" class="m-0 font-mono text-[10px] uppercase tracking-[0.06em] text-dim">
-          ADD AT LEAST ONE TERM AND ONE QUERY DOMAIN
-        </p>
-      </div>
-
-      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
-        <div>
-          <b class="block text-[13px] font-medium">Allowed domains</b>
+          <b class="block text-[13px] font-medium">Open allowlist</b>
           <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">ONLY THESE ATS DOMAINS ARE OPENED</small>
         </div>
         <div class="flex flex-wrap items-center gap-1.5">
@@ -1033,11 +1079,10 @@ async function save() {
       </div>
     </div>
 
+    </SettingsSection>
+
     <!-- 05 SCORING -->
-    <div class="mt-8 flex items-baseline gap-3 border-b border-white/8 pb-2.5" data-testid="section-scoring">
-      <b class="font-mono text-[10px] tracking-[0.14em] text-lime">05</b>
-      <h2 class="m-0 text-[16px] font-semibold uppercase tracking-[0.04em]">SCORING</h2>
-    </div>
+    <SettingsSection index="05" title="SCORING" accent="var(--color-lime)" testid="section-scoring">
 
     <p class="mt-3 mb-3 font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">
       SCORE = 10 × FIT × STACK^CURVE · SAVING RESCORES EVERY STORED ROLE
@@ -1144,11 +1189,10 @@ async function save() {
       </div>
     </div>
 
+    </SettingsSection>
+
     <!-- 06 BACKGROUND -->
-    <div class="mt-8 flex items-baseline gap-3 border-b border-white/8 pb-2.5" data-testid="section-background">
-      <b class="font-mono text-[10px] tracking-[0.14em] text-lime">06</b>
-      <h2 class="m-0 text-[16px] font-semibold uppercase tracking-[0.04em]">BACKGROUND</h2>
-    </div>
+    <SettingsSection index="06" title="BACKGROUND" accent="var(--color-muted)" testid="section-background">
 
     <p class="mt-3 mb-3 font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">
       CLOSING THE WINDOW KEEPS THE WORKER IN THE TRAY · QUIT FROM THE TRAY MENU
@@ -1175,7 +1219,7 @@ async function save() {
         </div>
         <div class="grid grid-cols-2 gap-2">
           <label class="flex items-center justify-between gap-2 border border-white/8 px-2.5 py-1.5">
-            <span class="font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">MIN SCORE</span>
+            <span class="font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim" title="Notifications start at this score (independent from filter rules)">NOTIFY FROM</span>
             <input
               v-model.number="draft.notifications.min_score"
               type="number"
@@ -1228,11 +1272,10 @@ async function save() {
       </div>
     </div>
 
+    </SettingsSection>
+
     <!-- 07 MAINTENANCE -->
-    <div class="mt-8 flex items-baseline gap-3 border-b border-white/8 pb-2.5" data-testid="section-danger">
-      <b class="font-mono text-[10px] tracking-[0.14em] text-err">07</b>
-      <h2 class="m-0 text-[16px] font-semibold uppercase tracking-[0.04em]">MAINTENANCE</h2>
-    </div>
+    <SettingsSection index="07" title="MAINTENANCE" accent="var(--color-blue)" testid="section-danger">
 
     <div class="flex items-center justify-between gap-4 border border-white/8 bg-surface p-4 max-[900px]:flex-col max-[900px]:items-start">
       <div>
@@ -1244,11 +1287,10 @@ async function save() {
       </button>
     </div>
 
+    </SettingsSection>
+
     <!-- 08 DANGER ZONE -->
-    <div class="mt-8 flex items-baseline gap-3 border-b border-white/8 pb-2.5" data-testid="section-danger-zone">
-      <b class="font-mono text-[10px] tracking-[0.14em] text-err">08</b>
-      <h2 class="m-0 text-[16px] font-semibold uppercase tracking-[0.04em] text-err">DANGER ZONE</h2>
-    </div>
+    <SettingsSection index="08" title="DANGER ZONE" accent="var(--color-err)" testid="section-danger-zone">
 
     <div class="grid grid-cols-2 gap-3 max-[1100px]:grid-cols-1">
       <div class="flex flex-col gap-3 border border-err/40 bg-surface p-4">
@@ -1296,5 +1338,6 @@ async function save() {
         {{ saving ? 'SAVING…' : 'SAVE' }}
       </button>
     </div>
+    </SettingsSection>
   </section>
 </template>

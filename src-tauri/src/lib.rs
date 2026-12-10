@@ -186,6 +186,13 @@ pub fn run() {
                 }
                 let _ = db.set_flag("terms_single_field", true);
             }
+            // One-off: Gupy gained its own switch; persist the default so the
+            // raw settings row always carries the field.
+            if !db.get_flag("gupy_source_default").unwrap_or(false) {
+                let current = db.get_settings().unwrap_or_default();
+                let _ = db.save_settings(&current);
+                let _ = db.set_flag("gupy_source_default", true);
+            }
             let state = Arc::new(AppState {
                 db,
                 worker: WorkerManager::new(),

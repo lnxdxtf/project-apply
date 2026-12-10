@@ -91,7 +91,7 @@ cargo check
 | We Work Remotely | RSS `weworkremotely.com/categories/remote-programming-jobs.rss` | liga/desliga |
 | Jobicy | `jobicy.com/api/v2/remote-jobs` | liga/desliga |
 | **Wellfound** | páginas `/role/r/<slug>` + JSON-LD `JobPosting` da vaga | liga/desliga + roles dos termos |
-| **Gupy** | `portal.gupy.io/job-search/term=<termo>?page=N` (`__NEXT_DATA__`) | termos traduzidos para PT |
+| **Gupy** | `portal.gupy.io/job-search/term=<termo>?page=N` (`__NEXT_DATA__`) | liga/desliga + termos PT |
 | **Programathor** | listagem `programathor.com.br/jobs?page=N` + página de detalhe | liga/desliga |
 | **Himalayas** | `himalayas.app/jobs/api` (JSON, cursor) | liga/desliga |
 
@@ -153,8 +153,9 @@ Camada opcional em **Settings → 04 DISCOVERY**:
   e a janela restante, e grava `meta.search_cooldown_until` — reiniciar o app **não** contorna o
   bloqueio. O cooldown só vale quando o provider é DuckDuckGo; trocar para SerpAPI não fica preso.
 - **Erros da SerpAPI** (key inválida, cota esgotada) aparecem no log com a mensagem da API e
-  **não** ativam o cooldown do DuckDuckGo. Ao final de uma rodada com SerpAPI, o log mostra o
-  plano e quantas buscas restam.
+  **não** ativam o cooldown do DuckDuckGo. Consultas sem resultado (“Google hasn't returned any
+  results”) são tratadas como vazias e não interrompem as outras. Ao final de uma rodada com
+  SerpAPI, o log mostra o plano e quantas buscas restam.
 - Se o IP continuar marcado, as fontes diretas (Lever/Workable/Remotive/WWR/Jobicy/Wellfound)
   seguem funcionando; a busca é só um extra para descobrir boards desconhecidos.
 
@@ -224,10 +225,10 @@ Vagas que falham em um filtro viram `filtered_out` com o motivo salvo — nada �
 
 ## Status e filtros
 
-`filtered_out` significa **rejeitada pelas regras salvas** em Settings → 03 FILTERS: remote only,
-localizações aceitas, keywords/títulos bloqueados ou score abaixo do mínimo. A aba **FILTERED**
-mostra essas vagas e o tooltip dela traz o breakdown por regra (location / remote / keywords /
-title / score).
+`filtered_out` significa **rejeitada pelas regras salvas** em Settings → 03 FILTER RULES: remote
+only, localizações aceitas, keywords/títulos bloqueados ou score abaixo do mínimo. A aba
+**FILTERED** mostra essas vagas e o tooltip dela traz o breakdown por regra (location / remote /
+keywords / title / score).
 
 O card **IN VIEW** mostra o total que casa com os filtros atuais (ex.: `200 OF 937`). Na linha, o
 status aparece curto (`NOT APPLIED`, `APPLIED`, `SHORTLISTED`, `DISMISSED`) em todas as vagas,
