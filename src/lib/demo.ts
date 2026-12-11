@@ -73,7 +73,7 @@ const defaultSettings = (): Settings => ({
   filters: {
     remote_only: true,
     keywords_required: [],
-    keywords_blocked: [],
+    keywords_blocked: ['PHP'],
     locations_allowed: [],
     min_score: 5,
     title_blocked: [],
@@ -356,6 +356,7 @@ export function demoListJobs(demo: Demo, query: JobsQuery): Job[] {
   const offset = query.offset ?? 0;
   const minCoverage = query.min_coverage ?? 0;
   const maxGaps = query.max_gaps ?? null;
+  const blocked = (query.blocked_keywords ?? []).map((k) => k.trim().toLowerCase()).filter(Boolean);
   const cutoff = days > 0 ? Date.now() - days * 86_400_000 : null;
 
   const filtered = demo.jobs.filter((j) => {
@@ -372,6 +373,11 @@ export function demoListJobs(demo: Demo, query: JobsQuery): Job[] {
     if (search) {
       const haystack = `${j.title} ${j.company} ${j.description ?? ''}`.toLowerCase();
       if (!haystack.includes(search)) return false;
+    }
+    if (blocked.length) {
+      const title = j.title.toLowerCase();
+      const body = (j.description ?? '').toLowerCase();
+      if (blocked.some((keyword) => title.includes(keyword) || body.includes(keyword))) return false;
     }
     return true;
   });
@@ -504,7 +510,7 @@ const STORAGE_KEY = 'project-apply-demo-v2';
 export function restoreDemo(demo: Demo) {
   try {
     const raw = globalThis.localStorage?.getItem(STORAGE_KEY);
-    if (!raw) return;
+    if (!raw) return false;
     const saved = JSON.parse(raw) as {
       settings?: Settings;
       profile?: Profile | null;
@@ -523,8 +529,10 @@ export function restoreDemo(demo: Demo) {
         }
       }
     }
+    return true;
   } catch {
     /* storage indisponível: segue com os dados de fábrica */
+    return false;
   }
 }
 

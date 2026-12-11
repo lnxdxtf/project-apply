@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 import { refreshJobs, state } from '../lib/store';
 
@@ -70,6 +70,54 @@ const activeTerms = computed(() => new Set(terms.value.map((t) => t.toLowerCase(
  */
 const pinnedKeywords = ref<string[]>([]);
 
+/** Blocked keywords live in the view only; Settings remains the persisted list. */
+const blockedKeywords = ref<string[]>([]);
+const blockedInput = ref('');
+const blockedTouched = ref(false);
+let gateSnapshot: { min_score: number; remote_only: boolean } | null = null;
+let blockedSnapshot: string[] | null = null;
+
+function syncBlockedQuery() {
+  const list = blockedKeywords.value.map((k) => k.trim()).filter(Boolean);
+  state.query.blocked_keywords = list.length ? [...list] : undefined;
+  void refreshJobs();
+}
+
+/** Seed from Settings until the user edits the local list. */
+function seedBlocked() {
+  if (blockedTouched.value) return;
+  blockedKeywords.value = [...(state.settings?.filters.keywords_blocked ?? [])];
+  const current = (state.query.blocked_keywords ?? []).join('|').toLowerCase();
+  const next = blockedKeywords.value.join('|').toLowerCase();
+  if (current !== next) {
+    state.query.blocked_keywords = blockedKeywords.value.length ? [...blockedKeywords.value] : undefined;
+    void refreshJobs();
+  }
+}
+
+watch(() => state.settings?.filters.keywords_blocked, seedBlocked, { immediate: true, deep: true });
+
+function addBlocked(value: string) {
+  const term = value.trim();
+  if (!term) return;
+  blockedTouched.value = true;
+  if (state.query.status === 'filtered_out') blockedSnapshot = null;
+  if (!blockedKeywords.value.some((k) => k.toLowerCase() === term.toLowerCase())) {
+    blockedKeywords.value.push(term);
+  }
+  blockedInput.value = '';
+  syncBlockedQuery();
+}
+
+function removeBlocked(term: string) {
+  blockedTouched.value = true;
+  if (state.query.status === 'filtered_out') blockedSnapshot = null;
+  blockedKeywords.value = blockedKeywords.value.filter(
+    (k) => k.toLowerCase() !== term.toLowerCase()
+  );
+  syncBlockedQuery();
+}
+
 function pinKeyword(value: string) {
   const term = value.trim();
   if (!term) return;
@@ -126,11 +174,37 @@ function toggleKeyword(term: string) {
 }
 
 async function setStatus(value: string) {
+  const previous = state.query.status;
+  if (value === 'filtered_out' && previous !== 'filtered_out') {
+    gateSnapshot = {
+      min_score: state.query.min_score ?? 0,
+      remote_only: Boolean(state.query.remote_only),
+    };
+    blockedSnapshot = [...blockedKeywords.value];
+    state.query.min_score = 0;
+    state.query.remote_only = false;
+    blockedKeywords.value = [];
+    state.query.blocked_keywords = undefined;
+  } else if (value !== 'filtered_out' && previous === 'filtered_out') {
+    if (gateSnapshot) {
+      state.query.min_score = gateSnapshot.min_score;
+      state.query.remote_only = gateSnapshot.remote_only;
+      gateSnapshot = null;
+    }
+    if (blockedSnapshot) {
+      blockedKeywords.value = [...blockedSnapshot];
+      state.query.blocked_keywords = blockedKeywords.value.length
+        ? [...blockedKeywords.value]
+        : undefined;
+      blockedSnapshot = null;
+    }
+  }
   state.query.status = value;
   await refreshJobs();
 }
 
 async function setMinScore(value: number) {
+  if (state.query.status === 'filtered_out') gateSnapshot = null;
   state.query.min_score = minScore.value === value ? 0 : value;
   await refreshJobs();
 }
@@ -184,6 +258,7 @@ function clearSources() {
 
 async function toggleRemoteOnly() {
   // View filter only: the saved rule lives in Settings and keeps classifying jobs.
+  if (state.query.status === 'filtered_out') gateSnapshot = null;
   state.query.remote_only = !remoteOnly.value;
   await refreshJobs();
 }
@@ -392,6 +467,43 @@ async function toggleRemoteOnly() {
       <button type="button" class="dk-chip cursor-pointer" data-testid="keyword-add" @click="addKeyword(keywordInput)">
         ADD
       </button>
+    </div>
+
+    <!-- row 4: blocked keywords (local view gates, seeded from Settings) -->
+    <div class="flex flex-wrap items-center gap-2" data-testid="blocked-filter">
+      <span
+        class="dk-lbl"
+        title="View only. Add or remove here without saving; the persisted list lives in Settings → 03 FILTER RULES."
+        >BLOCKED</span
+      >
+
+      <button
+        v-for="keyword in blockedKeywords"
+        :key="keyword"
+        type="button"
+        class="dk-chip dk-chip-err cursor-pointer uppercase"
+        :title="`Remove ${keyword} from this view`"
+        :data-testid="`blocked-chip-${keyword.toLowerCase()}`"
+        @click="removeBlocked(keyword)"
+      >
+        {{ keyword }} ×
+      </button>
+
+      <span v-if="!blockedKeywords.length" class="font-mono text-[10px] uppercase tracking-[0.08em] text-dim">
+        NONE · ADD A TEMPORARY BLOCK
+      </span>
+
+      <input
+        v-model="blockedInput"
+        class="dk-input w-[150px]"
+        placeholder="+ BLOCKED"
+        data-testid="blocked-input"
+        @keyup.enter="addBlocked(blockedInput)"
+      />
+      <button type="button" class="dk-chip cursor-pointer" data-testid="blocked-add" @click="addBlocked(blockedInput)">
+        ADD
+      </button>
+      <span class="font-mono text-[9px] uppercase tracking-[0.06em] text-dim">VIEW ONLY</span>
     </div>
   </div>
 </template>

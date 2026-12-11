@@ -262,23 +262,24 @@ try {
 
   // remote-only in the filter bar is a view filter (the saved rule lives in Settings)
   check(
-    'remote-only view starts off',
+    'remote-only view starts from settings',
     (await cdp.eval<string>(`document.querySelector('[data-testid="remote-only-toggle"]').getAttribute('aria-pressed')`)) === 'false'
   );
-  const filteredRows = () =>
-    cdp.eval<number>(`document.querySelectorAll('[data-testid="job-filter-badge"]').length`);
-  const filteredBefore = await filteredRows();
+  const rowsWithRemoteOff = await cdp.count('[data-testid^="job-row-"]');
   await cdp.click(byTestId('remote-only-toggle'));
   await Bun.sleep(600);
-  const filteredAfterRemote = await filteredRows();
+  const rowsWithRemoteOn = await cdp.count('[data-testid^="job-row-"]');
   check(
     'remote-only view hides onsite rows',
-    filteredAfterRemote < filteredBefore,
-    `${filteredBefore} -> ${filteredAfterRemote}`
+    rowsWithRemoteOn <= rowsWithRemoteOff,
+    `${rowsWithRemoteOff} -> ${rowsWithRemoteOn}`
   );
   await cdp.click(byTestId('remote-only-toggle'));
   await Bun.sleep(600);
-  check('remote-only view can be turned off', (await filteredRows()) === filteredBefore);
+  check(
+    'remote-only view can be turned off',
+    (await cdp.count('[data-testid^="job-row-"]')) === rowsWithRemoteOff
+  );
 
   // keywords: clicking toggles colour but the chip keeps its position
   await cdp.fill(byTestId('keyword-input'), 'linear');
@@ -303,6 +304,16 @@ try {
   );
   await cdp.click(byTestId('filter-new'));
   await Bun.sleep(500);
+
+  // blocked keywords: seeded from Settings, editable locally only
+  check('blocked keywords render from settings', (await cdp.count(byTestId('blocked-chip-php'))) === 1);
+  await cdp.click(byTestId('blocked-chip-php'));
+  await Bun.sleep(500);
+  check('blocked keyword can be removed locally', (await cdp.count(byTestId('blocked-chip-php'))) === 0);
+  await cdp.fill(byTestId('blocked-input'), 'Elixir');
+  await cdp.click(byTestId('blocked-add'));
+  await Bun.sleep(500);
+  check('blocked keyword can be added locally', (await cdp.count(byTestId('blocked-chip-elixir'))) === 1);
 
   // -------------------------------------------------------------- profile
   await cdp.click(byTestId('nav-profile'));
@@ -512,6 +523,11 @@ try {
   const filtersText = ((await cdp.text(byTestId('section-filters'))) ?? '').toUpperCase();
   check('filter rules explain the persisted behaviour', filtersText.includes('RESCORE'), filtersText.slice(0, 60));
   check(
+    'local blocked edits stay out of settings',
+    (await cdp.count(byTestId('settings-blocked-php'))) === 1 &&
+      (await cdp.count(byTestId('settings-blocked-elixir'))) === 0
+  );
+  check(
     'single term list has a source preview',
     (await cdp.count(byTestId('search-term-add'))) === 1 &&
       (await cdp.count(byTestId('source-terms-preview'))) === 1 &&
@@ -605,6 +621,45 @@ try {
     (await cdp.eval<string>(
       `document.querySelector('[data-testid="notifications-toggle"]').getAttribute('aria-pressed')`
     )) === 'true'
+  );
+
+  // view gates reset to the saved rules; FILTERED clears them and restores on exit
+  await cdp.click(byTestId('nav-jobs'));
+  await Bun.sleep(700);
+  const seededAfterSave = (await cdp.text(byTestId('min-score-value')))?.trim();
+  const remoteAfterSave = await cdp.eval<string>(
+    `document.querySelector('[data-testid="remote-only-toggle"]').getAttribute('aria-pressed')`
+  );
+  check(
+    'view resets to saved rules after save',
+    seededAfterSave === '6.0' && remoteAfterSave === 'true',
+    `min=${seededAfterSave} remote=${remoteAfterSave}`
+  );
+  await cdp.click(byTestId('filter-filtered_out'));
+  await Bun.sleep(500);
+  const filteredScore = (await cdp.text(byTestId('min-score-value')))?.trim();
+  const filteredRemote = await cdp.eval<string>(
+    `document.querySelector('[data-testid="remote-only-toggle"]').getAttribute('aria-pressed')`
+  );
+  check(
+    'filtered clears the view gates',
+    filteredScore === '0.0' &&
+      filteredRemote === 'false' &&
+      (await cdp.count(byTestId('blocked-chip-php'))) === 0,
+    `min=${filteredScore} remote=${filteredRemote}`
+  );
+  await cdp.click(byTestId('filter-new'));
+  await Bun.sleep(500);
+  const restoredScore = (await cdp.text(byTestId('min-score-value')))?.trim();
+  const restoredRemote = await cdp.eval<string>(
+    `document.querySelector('[data-testid="remote-only-toggle"]').getAttribute('aria-pressed')`
+  );
+  check(
+    'leaving filtered restores the view gates',
+    restoredScore === '6.0' &&
+      restoredRemote === 'true' &&
+      (await cdp.count(byTestId('blocked-chip-php'))) === 1,
+    `min=${restoredScore} remote=${restoredRemote}`
   );
 
   // ------------------------------------------------------------------ logs

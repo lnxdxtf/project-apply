@@ -69,7 +69,7 @@ export const state = reactive({
 });
 
 const demo = reactive(createDemo());
-if (!IS_TAURI) restoreDemo(demo);
+const demoRestored = !IS_TAURI ? restoreDemo(demo) : false;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 const unlisteners: UnlistenFn[] = [];
 
@@ -225,6 +225,16 @@ export async function refreshSettings() {
   state.settings = IS_TAURI ? await api.getSettings() : demo.settings;
 }
 
+/**
+ * Seed the JOBS view gates from the saved FILTER RULES. The bar stays
+ * view-only; it is re-seeded on boot and after saving Settings.
+ */
+export function applySettingsDefaults(settings: Settings | null = state.settings) {
+  if (!settings) return;
+  state.query.min_score = settings.filters.min_score ?? 0;
+  state.query.remote_only = Boolean(settings.filters.remote_only);
+}
+
 export async function refreshProfile() {
   state.profile = IS_TAURI ? await api.getProfile() : demo.profile;
 }
@@ -360,12 +370,14 @@ export async function saveSettings(settings: Settings) {
       demo.settings = settings;
       state.settings = settings;
       applyDemoFilters();
+      applySettingsDefaults(settings);
       persistDemo(demo);
       notify('success', 'Settings saved.');
       await Promise.all([refreshJobs(), refreshStats()]);
       return;
     }
     state.settings = await api.updateSettings(settings);
+    applySettingsDefaults(state.settings);
     notify('success', 'Settings saved.');
     await Promise.all([refreshJobs(), refreshStats(), refreshStatus()]);
   } catch (err) {
@@ -591,6 +603,9 @@ export async function init() {
     state.newSinceAt = demo.lastVisitAt;
     // Keep demo statuses consistent with the restored settings (e.g. remote-only default).
     applyDemoFilters();
+    // First run keeps the demo view at zero so the sample set shows both states;
+    // after a save/reload the saved rules become the view defaults.
+    if (demoRestored) applySettingsDefaults(demo.settings);
     await refreshAll();
     await refreshLogs();
     state.ready = true;
@@ -600,6 +615,8 @@ export async function init() {
 
   try {
     state.newSinceAt = await api.takeLastVisit();
+    await refreshSettings();
+    applySettingsDefaults();
     const [catalog] = await Promise.all([api.getSkillCatalog(), refreshAll(), refreshLogs()]);
     state.catalog = catalog;
   } catch (err) {

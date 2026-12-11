@@ -410,6 +410,25 @@ impl Db {
             }
         }
 
+        if let Some(blocked) = query
+            .blocked_keywords
+            .as_ref()
+            .filter(|list| !list.is_empty())
+        {
+            for keyword in blocked {
+                let keyword = keyword.trim().to_lowercase();
+                if keyword.is_empty() {
+                    continue;
+                }
+                sql.push_str(
+                    " AND lower(title) NOT LIKE ? AND lower(coalesce(description,'')) NOT LIKE ?",
+                );
+                let like = format!("%{keyword}%");
+                args.push(Value::Text(like.clone()));
+                args.push(Value::Text(like));
+            }
+        }
+
         if let Some(sources) = query.sources.as_ref().filter(|s| !s.is_empty()) {
             let placeholders = vec!["?"; sources.len()].join(",");
             sql.push_str(&format!(" AND source IN ({placeholders})"));
@@ -1007,6 +1026,32 @@ mod tests {
             .unwrap(),
             3
         );
+
+        drop(db);
+        cleanup(&path);
+    }
+
+    #[test]
+    fn blocked_keywords_exclude_title_and_description() {
+        let (db, path) = temp_db("blocked");
+        let mut php = sample_job("php", 5.0, true);
+        php.title = "PHP Developer".into();
+        php.description = Some("Laravel backend".into());
+        db.upsert_job(&php).unwrap();
+
+        let mut ok = sample_job("ok", 5.0, true);
+        ok.description = Some("Rust and TypeScript".into());
+        db.upsert_job(&ok).unwrap();
+
+        let jobs = db
+            .list_jobs(&JobsQuery {
+                blocked_keywords: Some(vec!["PhP".into(), "laravel".into()]),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].id, "ok");
+        assert_eq!(db.count_jobs(&JobsQuery::default()).unwrap(), 2);
 
         drop(db);
         cleanup(&path);

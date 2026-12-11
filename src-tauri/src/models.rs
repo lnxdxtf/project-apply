@@ -131,6 +131,8 @@ pub struct JobsQuery {
     pub max_gaps: Option<i64>,
     /// Only jobs first seen after this RFC3339 timestamp.
     pub new_since: Option<String>,
+    /// View filter: hide jobs whose title or description contains any of these.
+    pub blocked_keywords: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]

@@ -797,7 +797,7 @@ async function save() {
           :class="{ on: draft.filters.remote_only }"
           :aria-pressed="draft.filters.remote_only"
           aria-label="Remote only"
-          data-testid="remote-only-toggle"
+          data-testid="settings-remote-only"
           @click="draft.filters.remote_only = !draft.filters.remote_only"
         ></button>
       </div>
@@ -838,6 +838,7 @@ async function save() {
             :key="keyword"
             type="button"
             class="dk-chip dk-chip-err"
+            :data-testid="`settings-blocked-${keyword.toLowerCase()}`"
             @click="removeItem(draft.filters.keywords_blocked, keyword)"
           >
             {{ keyword }} ×

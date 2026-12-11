@@ -65,10 +65,12 @@ cargo check
 5. **Filtros configuráveis:** somente remoto, termos obrigatórios, termos bloqueados,
    localizações aceitas, cargos bloqueados e score mínimo.
 6. **Busca e filtros da lista:** status, score mínimo, gaps/cobertura, fontes
-   (Ashby/Greenhouse/RemoteOK), data de publicação (24h/7d/30d), remote-only, keywords e
-   ordenação por score, data ou cobertura. Tudo isso é **visualização**: não altera o status
-   salvo das vagas. Os chips de keyword são as **3 primeiras skills do currículo**;
-   `+ KEYWORD` adiciona mais.
+   (Ashby/Greenhouse/RemoteOK), data de publicação (24h/7d/30d), remote-only, keywords,
+   blocked keywords (vermelho) e ordenação por score, data ou cobertura. Score mínimo e
+   remote-only **abrem com os valores salvos em Settings** (e voltam a eles após salvar).
+   A linha `BLOCKED` é local: dá para adicionar/remover na hora, sem gravar nos Settings, e
+   volta ao salvo no próximo boot. Tudo isso é **visualização**: não altera o status salvo.
+   Os chips de keyword são as **3 primeiras skills do currículo**; `+ KEYWORD` adiciona mais.
 7. **UI:** lista de vagas com score, stacks detectadas, cobertura de skills na própria linha,
    status detalhado (not applied/applied/…), detalhamento do match com três blocos de skills
    (matched · gaps · outras skills do currículo), ações (abrir/favoritar/aplicado/dispensar),
@@ -235,10 +237,15 @@ status aparece curto (`NOT APPLIED`, `APPLIED`, `SHORTLISTED`, `DISMISSED`) em t
 inclusive nas filtradas. Vagas `filtered_out` ganham fundo vermelho a 50% e chips neutros
 transparentes no canto inferior direito, um por regra (`OUT-LOCATION`, `OUT-SCORE`, `OUT-REMOTE`,
 `OUT-KEYWORD`, `OUT-TITLE`, `OUT-OTHER`), lado a lado; acima de três aparece `+N`. O código de
-barras determinístico fica sempre por último, à direita. A barra da
-lista (`MIN SCORE · VIEW`, `REMOTE ONLY · VIEW`, status, data, fontes, keywords e busca) é só
-visualização: ela filtra a consulta e **não** reclassifica nada. Para mudar o que é descartado,
-use as regras em Settings e salve — o app rescoreia e atualiza os cards.
+barras determinístico fica sempre por último, à direita.
+
+A barra da lista (`MIN SCORE · VIEW`, `REMOTE ONLY · VIEW`, `BLOCKED`, status, data, fontes,
+keywords e busca) é só visualização: ela filtra a consulta e **não** reclassifica nada. Score
+mínimo e remote-only abrem com os valores de Settings e voltam a eles após salvar. A linha
+`BLOCKED` mostra as keywords bloqueadas em vermelho; adicionar/remover ali vale só para a sessão
+(não grava nos Settings). Ao abrir **FILTERED**, esses gates são limpos para mostrar todas as
+rejeitadas e restaurados ao sair. Para mudar o que é descartado, use as regras em Settings e
+salve — o app rescoreia e atualiza os cards.
 
 ## Lista e scroll infinito
 

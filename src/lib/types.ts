@@ -226,6 +226,8 @@ export interface JobsQuery {
   days?: number | null;
   /** View filter: only remote jobs; stored statuses are untouched. */
   remote_only?: boolean;
+  /** View filter: hide jobs whose title or description contains these. */
+  blocked_keywords?: string[];
   /** Pagination offset for infinite scroll. */
   offset?: number;
   /** Minimum stack coverage (0..1). */
