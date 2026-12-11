@@ -184,23 +184,28 @@ pub struct Sources {
 impl Default for Sources {
     fn default() -> Self {
         Self {
-            ashby: vec!["linear".into(), "ramp".into()],
+            ashby: vec![
+                "linear".into(),
+                "supabase".into(),
+                "nubank".into(),
+                "thoughtworks".into(),
+            ],
             ashby_enabled: true,
-            greenhouse: vec!["gitlab".into(), "coinbase".into()],
+            greenhouse: vec![
+                "gitlab".into(),
+                "quintoandar".into(),
+                "ebanx".into(),
+                "vtex".into(),
+            ],
             greenhouse_enabled: true,
             lever: vec![
-                "supermove".into(),
-                "nava".into(),
-                "bluecoding".into(),
-                "traackr".into(),
-                "voltus".into(),
+                "jobgether".into(),
+                "ciandt".into(),
+                "toptal".into(),
+                "neon".into(),
             ],
             lever_enabled: true,
-            workable: vec![
-                "huggingface".into(),
-                "datavisor-jobs".into(),
-                "performyard".into(),
-            ],
+            workable: vec!["huggingface".into(), "1password".into()],
             workable_enabled: true,
             remoteok: true,
             remotive: true,
@@ -211,6 +216,29 @@ impl Default for Sources {
             programathor: true,
             himalayas: true,
         }
+    }
+}
+
+impl Sources {
+    /// Adds one board to the matching ATS list. Returns true when it was new.
+    /// Slugs are compared case-insensitively because Lever preserves casing.
+    pub fn add_board(&mut self, source: &str, slug: &str) -> bool {
+        let slug = slug.trim();
+        if slug.is_empty() || slug.len() > 120 {
+            return false;
+        }
+        let list = match source {
+            "ashby" => &mut self.ashby,
+            "greenhouse" => &mut self.greenhouse,
+            "lever" => &mut self.lever,
+            "workable" => &mut self.workable,
+            _ => return false,
+        };
+        if list.iter().any(|entry| entry.eq_ignore_ascii_case(slug)) {
+            return false;
+        }
+        list.push(slug.to_string());
+        true
     }
 }
 
@@ -260,5 +288,28 @@ impl Default for Filters {
             min_score: 0.0,
             title_blocked: Vec::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Sources;
+
+    #[test]
+    fn add_board_dedupes_case_insensitively_and_checks_the_source() {
+        let mut sources = Sources::default();
+        let ashby = sources.ashby.len();
+        let lever = sources.lever.len();
+
+        assert!(sources.add_board("ashby", "Example"));
+        assert!(!sources.add_board("ashby", "example"));
+        assert_eq!(sources.ashby.len(), ashby + 1);
+
+        assert!(sources.add_board("lever", "Ubiminds"));
+        assert!(!sources.add_board("lever", "ubiminds"));
+        assert_eq!(sources.lever.len(), lever + 1);
+
+        assert!(!sources.add_board("lever", "  "));
+        assert!(!sources.add_board("unknown", "example"));
     }
 }

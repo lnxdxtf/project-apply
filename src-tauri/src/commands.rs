@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use chrono::Utc;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
 use crate::AppState;
@@ -106,6 +106,43 @@ pub async fn update_settings(
     );
     let _ = app.emit("jobs-updated", ());
     state.db.get_settings()
+}
+
+#[derive(Debug, Deserialize)]
+pub struct BoardPresetInput {
+    pub source: String,
+    pub slug: String,
+}
+
+/// One-time activation of the built-in ATS boards. The frontend sends the
+/// catalog and the DB flag keeps this idempotent across restarts.
+#[tauri::command]
+pub fn activate_board_presets(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    presets: Vec<BoardPresetInput>,
+) -> AppResult<Option<Settings>> {
+    if state.db.get_flag("board_presets_v1")? {
+        return Ok(None);
+    }
+    let mut settings = state.db.get_settings()?;
+    let mut added = 0usize;
+    for preset in presets {
+        if settings.sources.add_board(&preset.source, &preset.slug) {
+            added += 1;
+        }
+    }
+    state.db.save_settings(&settings)?;
+    state.db.set_flag("board_presets_v1", true)?;
+    worker::log(
+        &app,
+        &state.db,
+        "info",
+        "settings",
+        format!("{added} built-in board(s) enabled from the preset catalog"),
+        None,
+    );
+    Ok(Some(settings))
 }
 
 // --------------------------------------------------------------- profile

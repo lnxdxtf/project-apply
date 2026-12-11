@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use futures::stream::{FuturesUnordered, StreamExt};
+use futures::stream::StreamExt;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -256,10 +256,9 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
         ..Default::default()
     };
 
-    let mut stream = FuturesUnordered::new();
-    for (_, kind) in planned {
-        stream.push(fetch_source(client.clone(), kind, limit));
-    }
+    let mut stream = futures::stream::iter(planned)
+        .map(|(_, kind)| fetch_source(client.clone(), kind, limit))
+        .buffer_unordered(8);
 
     let mut fetched_by_label: BTreeMap<String, u32> = BTreeMap::new();
     let mut all_jobs: Vec<NormalizedJob> = Vec::new();

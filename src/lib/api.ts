@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import type { AtsSource } from './boardPresets';
 import type {
   DetectedBoard,
   Job,
@@ -35,6 +36,8 @@ export const api = {
   getSettings: () => call<Settings>('get_settings'),
   updateSettings: (settings: Settings) =>
     call<Settings>('update_settings', { settings }),
+  activateBoardPresets: (presets: { source: AtsSource; slug: string }[]) =>
+    call<Settings | null>('activate_board_presets', { presets }),
   getProfile: () => call<Profile | null>('get_profile'),
   clearProfile: () => call<void>('clear_profile'),
   importCv: (path: string) => call<Profile>('import_cv', { path }),

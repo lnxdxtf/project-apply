@@ -668,12 +668,43 @@ try {
 
   await cdp.fill(byTestId('interval-input'), '45');
   await cdp.click(byTestId('remoteok-toggle'));
-  await cdp.fill(byTestId('ashby-add'), 'notion');
+
+  // presets are always rendered and toggle instead of deleting
+  check(
+    'preset boards render even when disabled',
+    (await cdp.count(byTestId('ashby-openai'))) === 1 &&
+      (await cdp.eval<string>(
+        `document.querySelector('[data-testid="ashby-openai"]').getAttribute('aria-pressed')`
+      )) === 'false'
+  );
+  await cdp.click(byTestId('ashby-openai'));
+  await Bun.sleep(250);
+  check(
+    'clicking a preset enables it',
+    (await cdp.eval<string>(
+      `document.querySelector('[data-testid="ashby-openai"]').getAttribute('aria-pressed')`
+    )) === 'true'
+  );
+  await cdp.click(byTestId('ashby-openai'));
+  await Bun.sleep(250);
+  check(
+    'clicking again disables but keeps the preset',
+    (await cdp.count(byTestId('ashby-openai'))) === 1 &&
+      (await cdp.eval<string>(
+        `document.querySelector('[data-testid="ashby-openai"]').getAttribute('aria-pressed')`
+      )) === 'false'
+  );
+  await cdp.click(byTestId('ashby-openai'));
+  await Bun.sleep(250);
+
+  await cdp.fill(byTestId('ashby-add'), 'acme-jobs');
   await cdp.eval(`(() => {
     const el = document.querySelector('[data-testid="ashby-add"]');
     el.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', bubbles: true }));
   })()`);
-  await Bun.sleep(200);
+  await Bun.sleep(250);
+  check('custom board can be added', (await cdp.count(byTestId('ashby-acme-jobs'))) === 1);
+
   await cdp.click(byTestId('settings-min-score-tick-6'));
   await Bun.sleep(200);
   check('settings min score meter updates', (await cdp.text(byTestId('settings-min-score')))?.trim() === '6.0');
@@ -693,8 +724,15 @@ try {
   await cdp.click(byTestId('nav-settings'));
   await Bun.sleep(400);
   const interval = await cdp.eval<string>(`document.querySelector('[data-testid="interval-input"]').value`);
-  const ashby = (await cdp.text(byTestId('ashby-notion'))) ?? '';
-  check('settings survive reload', interval === '45' && ashby.includes('notion'), `interval=${interval} ashby=${ashby.trim()}`);
+  const presetOn = await cdp.eval<string>(
+    `document.querySelector('[data-testid="ashby-openai"]').getAttribute('aria-pressed')`
+  );
+  const customBoard = await cdp.count(byTestId('ashby-acme-jobs'));
+  check(
+    'settings survive reload',
+    interval === '45' && presetOn === 'true' && customBoard === 1,
+    `interval=${interval} preset=${presetOn} custom=${customBoard}`
+  );
   const strict = await cdp.eval<string>(
     `document.querySelector('[data-testid="stack-strict"]').getAttribute('aria-pressed')`
   );

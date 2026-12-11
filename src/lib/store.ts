@@ -4,6 +4,7 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
 
 import { api, IS_TAURI } from './api';
+import { BOARD_PRESETS, BOARD_SOURCES } from './boardPresets';
 import {
   createDemo,
   demoListJobs,
@@ -641,6 +642,18 @@ function pushLog(entry: LogEntry) {
   }
 }
 
+async function activateBoardPresets() {
+  const presets = BOARD_SOURCES.flatMap((source) =>
+    BOARD_PRESETS[source].map((slug) => ({ source, slug }))
+  );
+  try {
+    const updated = await api.activateBoardPresets(presets);
+    if (updated) state.settings = updated;
+  } catch (err) {
+    notify('error', `Could not activate preset boards: ${String(err)}`);
+  }
+}
+
 export async function init() {
   if (!IS_TAURI) {
     state.newSinceAt = demo.lastVisitAt;
@@ -659,6 +672,7 @@ export async function init() {
   try {
     state.newSinceAt = await api.takeLastVisit();
     await refreshSettings();
+    await activateBoardPresets();
     applySettingsDefaults();
     await Promise.all([refreshAll(), refreshLogs()]);
   } catch (err) {

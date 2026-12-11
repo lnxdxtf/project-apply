@@ -5,6 +5,14 @@ import SettingsSection from '../components/SettingsSection.vue';
 import BarcodeMark from '../components/BarcodeMark.vue';
 
 import { clearJobs, clearLogs, detectCompany, previewSourceTerms, rescoreAll, runDiscovery, saveSettings, splitList, state, testNotification, clearSerpapiKey, saveSerpapiKey, serpapiKeyStatus, testSerpapiKey } from '../lib/store';
+import {
+  BOARD_PRESETS,
+  BOARD_URL_PATTERNS,
+  isAtsSource,
+  isPreset,
+  presetSlug,
+  type AtsSource,
+} from '../lib/boardPresets';
 import type { Settings, SourceTermsPreview } from '../lib/types';
 
 const deleteConfirm = ref('');
@@ -157,7 +165,10 @@ async function findBoard() {
     const board = await detectCompany(name);
     if (!board) return;
     const list = draft.sources[board.source];
-    if (!list.includes(board.slug)) list.push(board.slug);
+    const slug = presetSlug(board.source, board.slug) ?? board.slug;
+    if (!list.some((entry) => entry.toLowerCase() === slug.toLowerCase())) {
+      list.push(slug);
+    }
     companyInput.value = '';
   } finally {
     findingBoard.value = false;
@@ -235,6 +246,13 @@ const stackPresets = [
   { value: 1, label: 'STRICT' },
 ] as const;
 
+const atsCards: { source: AtsSource; enabledKey: `${AtsSource}_enabled`; title: string }[] = [
+  { source: 'ashby', enabledKey: 'ashby_enabled', title: 'Ashby slugs' },
+  { source: 'greenhouse', enabledKey: 'greenhouse_enabled', title: 'Greenhouse tokens' },
+  { source: 'lever', enabledKey: 'lever_enabled', title: 'Lever slugs' },
+  { source: 'workable', enabledKey: 'workable_enabled', title: 'Workable accounts' },
+];
+
 const fitWeights = [
   { key: 'weight_role', label: 'ROLE' },
   { key: 'weight_seniority', label: 'SENIORITY' },
@@ -258,7 +276,10 @@ function addItem(key: string, list: string[]) {
   const value = (addInput.value[key] ?? '').trim();
   if (!value) return;
   for (const item of splitList(value)) {
-    if (!list.some((existing) => existing.toLowerCase() === item.toLowerCase())) list.push(item);
+    const normalized = isAtsSource(key) ? presetSlug(key, item) ?? item : item;
+    if (!list.some((existing) => existing.toLowerCase() === normalized.toLowerCase())) {
+      list.push(normalized);
+    }
   }
   addInput.value[key] = '';
 }
@@ -266,6 +287,29 @@ function addItem(key: string, list: string[]) {
 function removeItem(list: string[], item: string) {
   const index = list.indexOf(item);
   if (index >= 0) list.splice(index, 1);
+}
+
+function boardIsOn(source: AtsSource, slug: string) {
+  return draft.sources[source].some(
+    (entry) => entry.toLowerCase() === slug.toLowerCase()
+  );
+}
+
+function toggleBoard(source: AtsSource, slug: string) {
+  const list = draft.sources[source];
+  const index = list.findIndex(
+    (entry) => entry.toLowerCase() === slug.toLowerCase()
+  );
+  if (index >= 0) list.splice(index, 1);
+  else list.push(slug);
+}
+
+function customBoards(source: AtsSource) {
+  return draft.sources[source].filter((entry) => !isPreset(source, entry));
+}
+
+function enabledPresetCount(source: AtsSource) {
+  return BOARD_PRESETS[source].filter((slug) => boardIsOn(source, slug)).length;
 }
 
 async function flushSave() {
@@ -519,156 +563,71 @@ watch(
         </div>
       </div>
 
-      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
+      <div
+        v-for="card in atsCards"
+        :key="card.source"
+        class="flex flex-col gap-2 border border-white/8 bg-surface p-4"
+      >
         <div>
-          <b class="block text-[13px] font-medium">Ashby slugs</b>
-          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">jobs.ashbyhq.com/&lt;slug&gt;</small>
+          <b class="block text-[13px] font-medium">{{ card.title }}</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">{{ BOARD_URL_PATTERNS[card.source] }}</small>
         </div>
         <div class="flex items-center justify-between gap-4">
-          <small class="font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">ENABLED</small>
+          <small class="font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">
+            {{ BOARD_PRESETS[card.source].length }} PRESETS · {{ enabledPresetCount(card.source) }} ON
+          </small>
           <button
             type="button"
             class="dk-toggle"
-            :class="{ on: draft.sources.ashby_enabled }"
-            :aria-pressed="draft.sources.ashby_enabled"
-            aria-label="Ashby enabled"
-            data-testid="ashby-toggle"
-            @click="draft.sources.ashby_enabled = !draft.sources.ashby_enabled"
+            :class="{ on: draft.sources[card.enabledKey] }"
+            :aria-pressed="draft.sources[card.enabledKey]"
+            :aria-label="`${card.title} enabled`"
+            :data-testid="`${card.source}-toggle`"
+            @click="draft.sources[card.enabledKey] = !draft.sources[card.enabledKey]"
           ></button>
         </div>
+        <small class="font-mono text-[9px] uppercase tracking-[0.06em] text-dim">
+          CLICK A PRESET TO ENABLE / DISABLE · PRESETS ARE NEVER REMOVED
+        </small>
         <div class="flex flex-wrap items-center gap-1.5">
           <button
-            v-for="slug in draft.sources.ashby"
+            v-for="slug in BOARD_PRESETS[card.source]"
             :key="slug"
-            type="button"
-            class="dk-chip dk-chip-lime"
-            :data-testid="`ashby-${slug}`"
-            @click="removeItem(draft.sources.ashby, slug)"
-          >
-            {{ slug }} ×
-          </button>
-          <input
-            v-model="addInput.ashby"
-            class="dk-input w-[110px]"
-            placeholder="+ ADD"
-            data-testid="ashby-add"
-            @keyup.enter="addItem('ashby', draft.sources.ashby)"
-          />
-        </div>
-      </div>
-
-      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
-        <div>
-          <b class="block text-[13px] font-medium">Greenhouse tokens</b>
-          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">boards.greenhouse.io/&lt;token&gt;</small>
-        </div>
-        <div class="flex items-center justify-between gap-4">
-          <small class="font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">ENABLED</small>
-          <button
-            type="button"
-            class="dk-toggle"
-            :class="{ on: draft.sources.greenhouse_enabled }"
-            :aria-pressed="draft.sources.greenhouse_enabled"
-            aria-label="Greenhouse enabled"
-            data-testid="greenhouse-toggle"
-            @click="draft.sources.greenhouse_enabled = !draft.sources.greenhouse_enabled"
-          ></button>
-        </div>
-        <div class="flex flex-wrap items-center gap-1.5">
-          <button
-            v-for="token in draft.sources.greenhouse"
-            :key="token"
             type="button"
             class="dk-chip"
-            :data-testid="`greenhouse-${token}`"
-            @click="removeItem(draft.sources.greenhouse, token)"
+            :class="{ 'dk-chip-lime': boardIsOn(card.source, slug), 'dk-chip-off': !boardIsOn(card.source, slug) }"
+            :aria-pressed="boardIsOn(card.source, slug)"
+            :data-testid="`${card.source}-${slug}`"
+            @click="toggleBoard(card.source, slug)"
           >
-            {{ token }} ×
+            {{ slug }}
           </button>
-          <input
-            v-model="addInput.greenhouse"
-            class="dk-input w-[110px]"
-            placeholder="+ ADD"
-            data-testid="greenhouse-add"
-            @keyup.enter="addItem('greenhouse', draft.sources.greenhouse)"
-          />
         </div>
-      </div>
-
-      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
-        <div>
-          <b class="block text-[13px] font-medium">Lever slugs</b>
-          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">jobs.lever.co/&lt;slug&gt;</small>
+        <div
+          v-if="customBoards(card.source).length"
+          class="flex flex-col gap-1.5 border-t border-white/8 pt-2"
+        >
+          <small class="font-mono text-[9px] uppercase tracking-[0.06em] text-dim">CUSTOM</small>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button
+              v-for="slug in customBoards(card.source)"
+              :key="slug"
+              type="button"
+              class="dk-chip dk-chip-lime"
+              :data-testid="`${card.source}-${slug}`"
+              @click="removeItem(draft.sources[card.source], slug)"
+            >
+              {{ slug }} ×
+            </button>
+          </div>
         </div>
-        <div class="flex items-center justify-between gap-4">
-          <small class="font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">ENABLED</small>
-          <button
-            type="button"
-            class="dk-toggle"
-            :class="{ on: draft.sources.lever_enabled }"
-            :aria-pressed="draft.sources.lever_enabled"
-            aria-label="Lever enabled"
-            data-testid="lever-toggle"
-            @click="draft.sources.lever_enabled = !draft.sources.lever_enabled"
-          ></button>
-        </div>
-        <div class="flex flex-wrap items-center gap-1.5">
-          <button
-            v-for="slug in draft.sources.lever"
-            :key="slug"
-            type="button"
-            class="dk-chip dk-chip-lime"
-            :data-testid="`lever-${slug}`"
-            @click="removeItem(draft.sources.lever, slug)"
-          >
-            {{ slug }} ×
-          </button>
-          <input
-            v-model="addInput.lever"
-            class="dk-input w-[110px]"
-            placeholder="+ ADD"
-            data-testid="lever-add"
-            @keyup.enter="addItem('lever', draft.sources.lever)"
-          />
-        </div>
-      </div>
-
-      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
-        <div>
-          <b class="block text-[13px] font-medium">Workable accounts</b>
-          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">apply.workable.com/&lt;account&gt;</small>
-        </div>
-        <div class="flex items-center justify-between gap-4">
-          <small class="font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">ENABLED</small>
-          <button
-            type="button"
-            class="dk-toggle"
-            :class="{ on: draft.sources.workable_enabled }"
-            :aria-pressed="draft.sources.workable_enabled"
-            aria-label="Workable enabled"
-            data-testid="workable-toggle"
-            @click="draft.sources.workable_enabled = !draft.sources.workable_enabled"
-          ></button>
-        </div>
-        <div class="flex flex-wrap items-center gap-1.5">
-          <button
-            v-for="slug in draft.sources.workable"
-            :key="slug"
-            type="button"
-            class="dk-chip dk-chip-lime"
-            :data-testid="`workable-${slug}`"
-            @click="removeItem(draft.sources.workable, slug)"
-          >
-            {{ slug }} ×
-          </button>
-          <input
-            v-model="addInput.workable"
-            class="dk-input w-[110px]"
-            placeholder="+ ADD"
-            data-testid="workable-add"
-            @keyup.enter="addItem('workable', draft.sources.workable)"
-          />
-        </div>
+        <input
+          v-model="addInput[card.source]"
+          class="dk-input w-[130px]"
+          placeholder="+ CUSTOM"
+          :data-testid="`${card.source}-add`"
+          @keyup.enter="addItem(card.source, draft.sources[card.source])"
+        />
       </div>
 
       <div class="dk-group-label col-span-2 max-[1100px]:col-span-1">TERM-DRIVEN SOURCES</div>

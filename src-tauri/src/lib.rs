@@ -236,6 +236,7 @@ pub fn run() {
             commands::get_stats,
             commands::get_settings,
             commands::update_settings,
+            commands::activate_board_presets,
             commands::get_profile,
             commands::clear_profile,
             commands::import_cv,

@@ -87,10 +87,10 @@ cargo check
 
 | Fonte | Endpoint | Config |
 | --- | --- | --- |
-| Ashby | `api.ashbyhq.com/posting-api/job-board/<slug>` | switch + lista de slugs |
-| Greenhouse | `boards-api.greenhouse.io/v1/boards/<token>/jobs?content=true` | lista de tokens |
-| Lever | `api.lever.co/v0/postings/<slug>?mode=json` | lista de slugs |
-| Workable | `apply.workable.com/api/v1/widget/accounts/<slug>?details=true` | lista de contas |
+| Ashby | `api.ashbyhq.com/posting-api/job-board/<slug>` | switch + presets + custom |
+| Greenhouse | `boards-api.greenhouse.io/v1/boards/<token>/jobs?content=true` | presets + custom |
+| Lever | `api.lever.co/v0/postings/<slug>?mode=json` | presets + custom |
+| Workable | `apply.workable.com/api/v1/widget/accounts/<slug>?details=true` | presets + custom |
 | RemoteOK | `remoteok.com/api?tags=<tag>` | liga/desliga + tags dos termos |
 | Remotive | `remotive.com/api/remote-jobs` | liga/desliga |
 | We Work Remotely | RSS `weworkremotely.com/categories/remote-programming-jobs.rss` | liga/desliga |
@@ -103,8 +103,14 @@ cargo check
 Para achar o slug do Ashby: `https://jobs.ashbyhq.com/<slug>`.
 Para Greenhouse: `https://boards.greenhouse.io/<token>`.
 Para Lever/Workable: use **Add a company** em Settings → 01 SOURCES — o app testa o nome nos
-quatro ATS e adiciona o board que responder. Cada ATS (Ashby, Greenhouse, Lever, Workable) tem
-um switch **ENABLED** próprio; desligar mantém os slugs salvos e só para de buscá-los.
+quatro ATS e adiciona o board que responder.
+
+Os boards vêm com um **catálogo de presets** (Ashby, Greenhouse, Lever e Workable). Todo preset
+aparece no card: clicar **liga/desliga** e nunca apaga. Boards adicionados fora do catálogo ficam
+em **CUSTOM** e podem ser removidos com `×`. O switch **ENABLED** do ATS desliga o grupo inteiro
+sem apagar nada. Na primeira execução desta versão, o catálogo completo é ativado uma única vez;
+depois disso o app respeita o que você desligou. O worker busca no máximo **8 fontes em paralelo**
+para não estourar rate limit com muitos boards ativos.
 
 **Brasil**: Gupy é o maior ATS do país — o worker consulta o portal público com os termos
 traduzidos para PT (`desenvolvedor`, `engenheiro de software`, `backend`, `dados`…).
