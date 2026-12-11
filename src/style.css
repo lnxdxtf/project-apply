@@ -420,7 +420,7 @@
 
   .dk-sum {
     display: grid;
-    grid-template-columns: 58px minmax(0, 1fr) 104px 132px 48px 14px;
+    grid-template-columns: 58px minmax(0, 1fr) 140px 132px 48px 14px;
     gap: 16px;
     align-items: center;
     padding: 18px 6px 18px 14px;

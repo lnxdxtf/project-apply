@@ -33,14 +33,12 @@ const board = computed(() => {
   return match ? match[1] : 'web';
 });
 
-const showBoard = computed(() => {
+const showCompany = computed(() => {
   const company = props.job.company.trim();
-  return (
-    BOARD_SOURCES.has(board.value) &&
-    company.length > 0 &&
-    company.toLowerCase() !== 'unknown'
-  );
+  return company.length > 0 && company.toLowerCase() !== 'unknown';
 });
+
+const isBoard = computed(() => BOARD_SOURCES.has(board.value));
 
 const band = computed(() => scoreBand(props.job.score));
 const scoreClass = computed(() => {
@@ -54,7 +52,7 @@ const scoreClass = computed(() => {
 
 const meta = computed(() => {
   const parts: string[] = [];
-  if (!showBoard.value) parts.push(props.job.company.toUpperCase());
+  if (!showCompany.value) parts.push(props.job.company.toUpperCase());
   if (props.job.location) parts.push(props.job.location.toUpperCase());
   if (props.job.remote) parts.push('REMOTE');
   if (props.job.salary) parts.push(props.job.salary.toUpperCase());
@@ -267,7 +265,7 @@ function restore() {
           class="mt-[5px] block truncate font-mono text-[10.5px] tracking-[0.03em]"
           :class="isFiltered ? 'text-white/80' : 'text-dim'"
         >
-          <template v-if="showBoard">
+          <template v-if="showCompany">
             <span class="min-[900px]:hidden">{{ job.company.toUpperCase() }}</span>
             <span v-if="meta" class="min-[900px]:hidden"> · </span>
           </template>
@@ -318,19 +316,18 @@ function restore() {
       </span>
 
       <span
-        v-if="showBoard"
-        class="flex max-w-[104px] flex-col font-mono text-[10px] uppercase leading-[1.35] tracking-[0.1em] max-[900px]:hidden"
+        v-if="showCompany"
+        class="flex w-full min-w-0 max-w-[140px] flex-col font-mono text-[12px] uppercase leading-[1.3] tracking-[0.08em] max-[900px]:hidden"
         data-testid="job-source"
       >
         <span
           class="truncate"
-          :class="isFiltered ? 'text-white/85' : 'text-blue'"
+          :class="isBoard ? 'text-lime' : 'text-blue'"
           data-testid="job-board"
           >{{ board }}</span
         >
         <span
-          class="truncate normal-case text-[9px] tracking-[0.04em]"
-          :class="isFiltered ? 'text-white/75' : 'text-muted'"
+          class="truncate normal-case text-[11px] tracking-[0.03em] text-amber"
           :title="job.company"
           data-testid="job-company"
           >{{ job.company }}</span
@@ -338,8 +335,8 @@ function restore() {
       </span>
       <span
         v-else
-        class="font-mono text-[10px] uppercase tracking-[0.1em] max-[900px]:hidden"
-        :class="isFiltered ? 'text-white/85' : 'text-blue'"
+        class="font-mono text-[12px] uppercase tracking-[0.08em] max-[900px]:hidden"
+        :class="isBoard ? 'text-lime' : 'text-blue'"
         data-testid="job-source"
         >{{ job.source }}</span
       >
