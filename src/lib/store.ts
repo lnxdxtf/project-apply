@@ -225,6 +225,13 @@ export async function refreshSettings() {
   state.settings = IS_TAURI ? await api.getSettings() : demo.settings;
 }
 
+/** Green above 7, blue from 5 to 7, red below 5. */
+export function scoreTone(score: number) {
+  if (score > 7) return 'text-lime';
+  if (score >= 5) return 'text-blue';
+  return 'text-err';
+}
+
 /**
  * Seed the JOBS view gates from the saved FILTER RULES. The bar stays
  * view-only; it is re-seeded on boot and after saving Settings.

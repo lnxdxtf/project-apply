@@ -12,7 +12,7 @@ pub struct Settings {
     pub system: SystemSettings,
 }
 
-/// Boolean discovery through DuckDuckGo/SerpAPI, restricted to ATS domains whose
+/// Boolean discovery through SerpAPI, restricted to ATS domains whose
 /// job pages publish `schema.org/JobPosting` structured data.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -20,8 +20,6 @@ pub struct Search {
     pub enabled: bool,
     /// Include discovery in scheduled worker cycles.
     pub run_with_worker: bool,
-    /// `duckduckgo` (free) or `serpapi` (key, 250 free searches/month).
-    pub provider: String,
     /// One term list, translated per source (see `worker::terms`).
     pub terms: Vec<String>,
     /// Locations OR-ed into every generated query.
@@ -42,7 +40,6 @@ impl Default for Search {
         Self {
             enabled: true,
             run_with_worker: false,
-            provider: "duckduckgo".into(),
             terms: vec![
                 "rust".into(),
                 "node".into(),
@@ -98,6 +95,8 @@ pub struct Notifications {
     pub min_score: f32,
     /// 0 disables the coverage gate. Percentage (0..100).
     pub min_coverage_pct: f32,
+    /// Maximum notifications per calendar day. 0 disables the cap.
+    pub max_per_day: u32,
 }
 
 impl Default for Notifications {
@@ -106,6 +105,7 @@ impl Default for Notifications {
             enabled: false,
             min_score: 7.0,
             min_coverage_pct: 0.0,
+            max_per_day: 6,
         }
     }
 }

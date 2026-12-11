@@ -1,128 +1,18 @@
-//! Discovery layer: boolean queries through DuckDuckGo's HTML endpoint
-//! (free, no signup) restricted to ATS domains whose job pages expose
-//! `schema.org/JobPosting` structured data.
+//! Discovery layer: boolean queries through SerpAPI (Google results),
+//! restricted to ATS domains whose job pages expose `schema.org/JobPosting`
+//! structured data.
 
-use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
-use chrono::Utc;
-use regex::Regex;
 use reqwest::Client;
 use serde_json::Value;
 use tokio::time::sleep;
 
 use crate::error::{AppError, AppResult};
-use crate::worker::sources::percent_decode;
-
-/// DuckDuckGo blocks automated traffic for a while after a burst. When that
-/// happens we park the provider for this long instead of hammering it.
-const COOLDOWN_SECONDS: i64 = 30 * 60;
-static COOLDOWN_UNTIL: AtomicI64 = AtomicI64::new(0);
-
-pub fn cooling_down() -> Option<String> {
-    let until = COOLDOWN_UNTIL.load(Ordering::Relaxed);
-    let now = Utc::now().timestamp();
-    if until > now {
-        let minutes = ((until - now) + 59) / 60;
-        return Some(format!(
-            "DuckDuckGo is cooling down after a bot check ({minutes} min left)"
-        ));
-    }
-    None
-}
-
-pub fn cooldown_until() -> i64 {
-    COOLDOWN_UNTIL.load(Ordering::Relaxed)
-}
-
-pub fn restore_cooldown(until: i64) {
-    COOLDOWN_UNTIL.store(until, Ordering::Relaxed);
-}
-
-fn start_cooldown() {
-    COOLDOWN_UNTIL.store(Utc::now().timestamp() + COOLDOWN_SECONDS, Ordering::Relaxed);
-}
 
 #[derive(Debug, Clone)]
 pub struct SearchHit {
     pub url: String,
-}
-
-fn unwrap_redirect(href: &str) -> Option<String> {
-    // DuckDuckGo wraps results as //duckduckgo.com/l/?uddg=<encoded target>
-    if let Some(index) = href.find("uddg=") {
-        let rest = &href[index + 5..];
-        let encoded = rest.split('&').next().unwrap_or(rest);
-        let target = percent_decode(encoded);
-        if target.starts_with("http") {
-            return Some(target);
-        }
-    }
-    if href.starts_with("http") {
-        return Some(href.to_string());
-    }
-    None
-}
-
-/// Runs one query against the DuckDuckGo HTML endpoint.
-/// Ads (`duckduckgo.com/y.js`) and non-http links are dropped here.
-pub async fn duckduckgo(client: &Client, query: &str) -> AppResult<Vec<SearchHit>> {
-    if let Some(reason) = cooling_down() {
-        return Err(AppError(reason));
-    }
-
-    let url = format!(
-        "https://html.duckduckgo.com/html/?q={}",
-        crate::worker::sources::percent_encode(query)
-    );
-    let res = client
-        .get(&url)
-        .header("Accept", "text/html")
-        .header("Accept-Language", "pt-BR,pt;q=0.9,en;q=0.8")
-        .header(
-            "User-Agent",
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
-             (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
-        )
-        .send()
-        .await?;
-
-    let status = res.status();
-    if !status.is_success() {
-        start_cooldown();
-        return Err(AppError(format!(
-            "DuckDuckGo returned HTTP {status} — provider blocked for {} min",
-            COOLDOWN_SECONDS / 60
-        )));
-    }
-    let html = res.text().await?;
-    if html.contains("anomaly-modal") || html.contains("challenge-form") || html.len() < 20_000 {
-        start_cooldown();
-        return Err(AppError(format!(
-            "DuckDuckGo blocked automated requests (bot check) — provider on cooldown for {} min",
-            COOLDOWN_SECONDS / 60
-        )));
-    }
-
-    let Ok(re) = Regex::new(r#"(?s)<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>"#)
-    else {
-        return Ok(Vec::new());
-    };
-
-    let mut hits: Vec<SearchHit> = Vec::new();
-    for capture in re.captures_iter(&html) {
-        let Some(target) = unwrap_redirect(&capture[1]) else {
-            continue;
-        };
-        if target.contains("duckduckgo.com/y.js") {
-            continue; // sponsored result
-        }
-        if hits.iter().any(|hit| hit.url == target) {
-            continue;
-        }
-        hits.push(SearchHit { url: target });
-    }
-    Ok(hits)
 }
 
 /// Keeps only URLs whose host belongs to the configured ATS allowlist.
@@ -298,17 +188,9 @@ pub async fn discover(
     if queries.is_empty() {
         return Ok(Vec::new());
     }
-    let provider = config.provider.as_str();
-    let key = if provider == "serpapi" {
-        crate::keychain::serpapi_key()
-    } else {
-        None
-    };
-    if provider == "serpapi" && key.is_none() {
-        return Err(AppError(
-            "SerpAPI key is not configured (Settings → 04 DISCOVERY)".into(),
-        ));
-    }
+    let key = crate::keychain::serpapi_key().ok_or_else(|| {
+        AppError("SerpAPI key is not configured (Settings → 04 DISCOVERY)".into())
+    })?;
 
     let mut jobs: Vec<NormalizedJob> = Vec::new();
     let mut pages = 0u32;
@@ -317,11 +199,7 @@ pub async fn discover(
         if pages >= config.max_pages_per_cycle {
             break;
         }
-        let hits = if provider == "serpapi" {
-            serpapi(client, key.as_deref().unwrap_or_default(), query).await?
-        } else {
-            duckduckgo(client, query).await?
-        };
+        let hits = serpapi(client, &key, query).await?;
         for hit in filter_by_domain(hits, &config.domains) {
             if pages >= config.max_pages_per_cycle {
                 break;
@@ -451,16 +329,6 @@ mod tests {
                 Err(error) => println!("{query} -> ERR {error}"),
             }
         }
-    }
-
-    #[test]
-    fn unwraps_duckduckgo_redirect() {
-        let href = "//duckduckgo.com/l/?uddg=https%3A%2F%2Fjobs.lever.co%2Facme%2F123&rut=abc";
-        assert_eq!(
-            unwrap_redirect(href).as_deref(),
-            Some("https://jobs.lever.co/acme/123")
-        );
-        assert!(unwrap_redirect("//duckduckgo.com/y.js?ad_domain=x").is_none());
     }
 
     #[test]

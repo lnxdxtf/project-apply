@@ -9,6 +9,7 @@ import {
   timeAgo,
 } from '../lib/store';
 import type { Profile } from '../lib/types';
+import BarcodeMark from '../components/BarcodeMark.vue';
 
 const draft = reactive<Profile>({
   source_filename: null,
@@ -125,6 +126,7 @@ async function saveText() {
         <p class="dk-sub" data-testid="profile-subtitle">
           PARSED LOCALLY · RUST · NO CLOUD<span v-if="draft.updated_at"> · UPDATED {{ timeAgo(draft.updated_at) }}</span>
         </p>
+        <BarcodeMark seed="view:profile" testid="barcode" tone="text-white/15" class="mt-3" />
       </div>
       <div class="shrink-0 pb-1.5 text-right">
         <div class="dk-lbl">SIGNAL</div>

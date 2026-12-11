@@ -119,11 +119,15 @@ fontes seguem).
 termos soltos como tags (`rust`, `node`, `typescript`), com limite de 8 e fallback para o feed
 global quando nenhuma tag retorna vaga.
 
+**Rate limit por fonte**: quando uma fonte responde HTTP 429, ela entra em cooldown de 45 min
+(`meta.source_cooldown.<fonte>`) e é pulada nas rodadas seguintes com um `warn`, sem derrubar as
+outras. O cooldown é limpo no primeiro fetch bem-sucedido.
+
 Na primeira execução após esta versão, um filtro `locations_allowed` que contenha apenas
 "BRAZIL" é ampliado para `brazil, brasil, latam, remote, anywhere, worldwide` (flag
 `locations_broadened`), senão as vagas remotas globais seriam descartadas.
 
-## Discovery (DuckDuckGo grátis ou SerpAPI com key)
+## Discovery (SerpAPI)
 
 Camada opcional em **Settings → 04 DISCOVERY**:
 
@@ -137,29 +141,24 @@ Camada opcional em **Settings → 04 DISCOVERY**:
 - Migração: as listas antigas de Gupy/Wellfound/override são fundidas no campo único, mantendo
   um representante por conceito (sem duplicar `developer`/`desenvolvedor`).
 - `Advanced queries` substitui as queries geradas (migração copia as queries antigas para lá).
-- **Provider**: `DuckDuckGo` (grátis, sem cadastro) ou `SerpAPI` (250 buscas/mês grátis, key
-  opcional). Os dois recebem **as mesmas queries**.
-- A chave da SerpAPI fica no **Windows Credential Manager** (keychain), nunca no SQLite; o
-  Settings só mostra `CONFIGURED`/`NOT SET` e permite colar, testar e remover. **TEST KEY** lê
+- **Provider único: SerpAPI** (250 buscas/mês grátis), manual por padrão. A chave fica no
+  **Windows Credential Manager** (keychain), nunca no SQLite; o Settings só mostra
+  `CONFIGURED`/`NOT SET` e permite colar, testar e remover. **TEST KEY** lê
   `serpapi.com/account` e mostra plano + buscas restantes.
+- Consultas usam `gl=us`/`hl=en`: o Google Brasil retornava zero para páginas ATS em inglês.
 - Só domínios da allowlist são abertos (Lever, Workable, SmartRecruiters, Recruitee, Teamtailor,
   Breezy, Jobvite, BambooHR, Personio, Pinpoint) — é onde as páginas publicam
   `schema.org/JobPosting` em JSON-LD, então o extrator funciona sem parser por site.
-- Resultados de anúncio (`duckduckgo.com/y.js`), LinkedIn, Indeed, Glassdoor e agregadores
-  similares são descartados: além de violar ToS, não têm dado estruturado.
+- LinkedIn, Indeed, Glassdoor e agregadores similares são descartados: além de violar ToS, não têm
+  dado estruturado.
 - Limites: `max_pages_per_cycle` (default 8), 1,2s entre queries e 300ms entre páginas.
 - **Run with worker** (default `false`): com ele desligado a busca não entra nos ciclos
   automáticos. O botão **RUN DISCOVERY NOW** roda só a descoberta, criando a própria seção no log.
-- **Rate limit (DuckDuckGo)**: o provider detecta automação e devolve uma página de captcha
-  (`cc=botnet`). Ao receber isso, entra em **cooldown de 30 min**, registra um `warn` com o motivo
-  e a janela restante, e grava `meta.search_cooldown_until` — reiniciar o app **não** contorna o
-  bloqueio. O cooldown só vale quando o provider é DuckDuckGo; trocar para SerpAPI não fica preso.
-- **Erros da SerpAPI** (key inválida, cota esgotada) aparecem no log com a mensagem da API e
-  **não** ativam o cooldown do DuckDuckGo. Consultas sem resultado (“Google hasn't returned any
-  results”) são tratadas como vazias e não interrompem as outras. Ao final de uma rodada com
-  SerpAPI, o log mostra o plano e quantas buscas restam.
-- Se o IP continuar marcado, as fontes diretas (Lever/Workable/Remotive/WWR/Jobicy/Wellfound)
-  seguem funcionando; a busca é só um extra para descobrir boards desconhecidos.
+- **Erros da SerpAPI** (key inválida, cota esgotada) aparecem no log com a mensagem da API.
+  Consultas sem resultado (“Google hasn't returned any results”) são tratadas como vazias e não
+  interrompem as outras. Ao final de cada rodada, o log mostra o plano e quantas buscas restam.
+- As fontes diretas (Lever/Workable/Remotive/WWR/Jobicy/Wellfound) seguem funcionando
+  independentemente da busca.
 
 ## Logs
 
@@ -185,9 +184,10 @@ histórico de logs. Perfil e configurações são preservados.
 - **Single instance**: abrir o exe de novo foca a janela existente; não cria um segundo worker.
 - **Launch at login** (Settings → 06 BACKGROUND, default ligado): inicia direto na bandeja com
   `--hidden`, sem abrir a janela.
-- **Desktop notifications**: quando um ciclo insere vaga acima do score/coverage mínimos, envia
-  uma notificação agregada (`N role(s) discovered`, até 3 vagas) e toca o
-  `notification.wav` pelo próprio app. Só funciona com o app aberto/na bandeja. O botão
+- **Desktop notifications**: quando um ciclo insere vaga que passa no score **e** no coverage
+  mínimos (quando configurado), envia uma notificação agregada (`N role(s) discovered`, até 3
+  vagas) e toca o `notification.wav` pelo próprio app. `MAX/DAY` limita quantas notificações por
+  dia (default 6; 0 = ilimitado). Só funciona com o app aberto/na bandeja. O botão
   **TEST NOTIFICATION** (Settings → 06) valida som e toast.
 - **Ícone da notificação**: o plugin do Tauri só registra o AppUserModelID fora de
   `target/debug|release`. Rodando o app **instalado** (NSIS), o toast usa o ícone do app; o exe
@@ -234,10 +234,15 @@ keywords / title / score).
 
 O card **IN VIEW** mostra o total que casa com os filtros atuais (ex.: `200 OF 937`). Na linha, o
 status aparece curto (`NOT APPLIED`, `APPLIED`, `SHORTLISTED`, `DISMISSED`) em todas as vagas,
-inclusive nas filtradas. Vagas `filtered_out` ganham fundo vermelho a 50% e chips neutros
+inclusive nas filtradas. Vagas `filtered_out` ganham fundo sólido **`#390009`** e chips neutros
 transparentes no canto inferior direito, um por regra (`OUT-LOCATION`, `OUT-SCORE`, `OUT-REMOTE`,
 `OUT-KEYWORD`, `OUT-TITLE`, `OUT-OTHER`), lado a lado; acima de três aparece `+N`. O código de
 barras determinístico fica sempre por último, à direita.
+
+Cores de leitura: **AVG SCORE** (hero e strip) fica verde >7, azul ≥5 e vermelho <5; a idade de
+cada vaga fica verde ≤24h, azul ≤7d, amarela ≤21d e vermelha >21d. Barcodes decorativos (seeds
+únicos) aparecem também no topbar, headers, cards de stats, seções de Settings, runs do log,
+worker e banner de descobertas.
 
 A barra da lista (`MIN SCORE · VIEW`, `REMOTE ONLY · VIEW`, `BLOCKED`, status, data, fontes,
 keywords e busca) é só visualização: ela filtra a consulta e **não** reclassifica nada. Score

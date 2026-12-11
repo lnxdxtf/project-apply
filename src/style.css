@@ -429,6 +429,12 @@
     outline: none;
   }
 
+  .dk-sum.is-filtered,
+  .dk-sum.is-filtered:hover,
+  details[open] > .dk-sum.is-filtered {
+    background: #390009;
+  }
+
   .dk-sum::-webkit-details-marker {
     display: none;
   }

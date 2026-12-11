@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 
 import { clock, state } from '../lib/store';
 import type { LogEntry } from '../lib/types';
+import BarcodeMark from './BarcodeMark.vue';
 
 const SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
 const MAX_RUNS = 20;
@@ -164,6 +165,12 @@ onUnmounted(() => {
           <span class="font-mono text-[10px] uppercase tracking-[0.12em] text-paper">
             {{ group.runId !== null ? `RUN #${group.runId}` : 'SYSTEM' }}
           </span>
+          <BarcodeMark
+            :seed="`run:${group.runId ?? 'system'}`"
+            testid="barcode"
+            tone="text-white/15"
+            class="hidden min-[900px]:flex"
+          />
           <span class="text-[9.5px] text-dim">{{ clock(group.time) }}</span>
           <span class="min-w-0 flex-1 truncate text-right text-[10px] text-muted">
             {{ group.header?.message ?? 'system messages' }}

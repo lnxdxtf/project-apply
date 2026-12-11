@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 
 import { fmtNumber, latestLogRunId, state, timeAgo } from '../lib/store';
+import BarcodeMark from './BarcodeMark.vue';
 
 const status = computed(() => state.status);
 const running = computed(() => status.value?.running ?? false);
@@ -25,6 +26,7 @@ const lastRun = computed(() => (status.value?.last_run_at ? timeAgo(status.value
   <div class="dk-card" data-testid="worker-card">
     <div class="dk-card-h">
       WORKER
+      <BarcodeMark seed="worker:card" testid="barcode" tone="text-white/15" class="ml-auto" />
       <span class="dk-chip" :class="running ? 'dk-chip-lime' : ''">{{ running ? 'RUNNING' : 'IDLE' }}</span>
     </div>
     <div class="dk-card-b">

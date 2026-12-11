@@ -2,6 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue';
 
 import SettingsSection from '../components/SettingsSection.vue';
+import BarcodeMark from '../components/BarcodeMark.vue';
 
 import { clearJobs, clearLogs, detectCompany, previewSourceTerms, rescoreAll, runDiscovery, saveSettings, splitList, state, testNotification, clearSerpapiKey, saveSerpapiKey, serpapiKeyStatus, testSerpapiKey } from '../lib/store';
 import type { Settings, SourceTermsPreview } from '../lib/types';
@@ -47,7 +48,6 @@ const draft = reactive<Settings>({
   search: {
     enabled: true,
     run_with_worker: false,
-    provider: 'duckduckgo',
     terms: [],
     locations: [],
     query_domains: [],
@@ -68,6 +68,7 @@ const draft = reactive<Settings>({
     enabled: false,
     min_score: 7,
     min_coverage_pct: 0,
+    max_per_day: 6,
   },
   system: {
     autostart: true,
@@ -78,14 +79,6 @@ const addInput = ref<Record<string, string>>({});
 const saving = ref(false);
 const companyInput = ref('');
 const findingBoard = ref(false);
-const providers = [
-  { value: 'duckduckgo', label: 'DUCKDUCKGO' },
-  { value: 'serpapi', label: 'SERPAPI' },
-] as const;
-
-function setProvider(value: 'duckduckgo' | 'serpapi') {
-  draft.search.provider = value;
-}
 const serpapiKey = ref('');
 const serpapiConfigured = ref(false);
 const serpapiStatus = ref<string>('');
@@ -269,6 +262,7 @@ async function save() {
         <div class="dk-eyebrow">MACHINE CONFIG // LOCAL</div>
         <h1 class="dk-h1">SETTINGS</h1>
         <p class="dk-sub">STORED IN SQLITE · APPLIES TO THE NEXT CYCLE</p>
+        <BarcodeMark seed="view:settings" testid="barcode" tone="text-white/15" class="mt-3" />
       </div>
       <div class="flex shrink-0 gap-2 pb-1.5">
         <button type="button" class="dk-btn" data-testid="settings-reset" @click="reset">RESET</button>
@@ -426,7 +420,7 @@ async function save() {
         <div>
           <b class="block text-[13px] font-medium">Generated queries</b>
           <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
-            >PREVIEW · SAME FOR DUCKDUCKGO AND SERPAPI</small
+            >PREVIEW · SENT TO SERPAPI</small
           >
         </div>
         <code
@@ -944,7 +938,7 @@ async function save() {
       <div class="flex items-center justify-between gap-4 border border-white/8 bg-surface p-4">
         <div>
           <b class="block text-[13px] font-medium">Search discovery</b>
-          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">DUCKDUCKGO OR SERPAPI · ATS BOARDS ONLY</small>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">SERPAPI · ATS BOARDS ONLY</small>
         </div>
         <button
           type="button"
@@ -1000,32 +994,9 @@ async function save() {
 
       <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
         <div>
-          <b class="block text-[13px] font-medium">Provider</b>
-          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
-            >BOTH USE THE SAME GENERATED QUERIES</small
-          >
-        </div>
-        <div class="flex flex-wrap gap-2">
-          <button
-            v-for="provider in providers"
-            :key="provider.value"
-            type="button"
-            class="dk-btn"
-            :class="{ 'dk-btn-primary': draft.search.provider === provider.value }"
-            :aria-pressed="draft.search.provider === provider.value"
-            :data-testid="`search-provider-${provider.value}`"
-            @click="setProvider(provider.value)"
-          >
-            {{ provider.label }}
-          </button>
-        </div>
-      </div>
-
-      <div class="flex flex-col gap-2 border border-white/8 bg-surface p-4">
-        <div>
           <b class="block text-[13px] font-medium">SerpAPI key</b>
           <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
-            >WINDOWS KEYCHAIN · {{ serpapiConfigured ? 'CONFIGURED' : 'NOT SET' }}</small
+            >WINDOWS KEYCHAIN · {{ serpapiConfigured ? 'CONFIGURED' : 'NOT SET' }} · ONLY PROVIDER</small
           >
         </div>
         <div class="flex gap-2">
@@ -1241,6 +1212,18 @@ async function save() {
               step="5"
               class="w-[58px] border border-white/18 bg-transparent px-1.5 py-[3px] text-right font-mono text-[11px] outline-none focus:border-blue"
               data-testid="notify-min-coverage"
+            />
+          </label>
+          <label class="flex items-center justify-between gap-2 border border-white/8 px-2.5 py-1.5">
+            <span class="font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim" title="0 = unlimited">MAX/DAY</span>
+            <input
+              v-model.number="draft.notifications.max_per_day"
+              type="number"
+              min="0"
+              max="50"
+              step="1"
+              class="w-[58px] border border-white/18 bg-transparent px-1.5 py-[3px] text-right font-mono text-[11px] outline-none focus:border-blue"
+              data-testid="notify-max-day"
             />
           </label>
         </div>

@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 
 import { runCycleNow, setView, state, utcClock, type ViewKey } from '../lib/store';
+import BarcodeMark from './BarcodeMark.vue';
 
 const tabs: { key: ViewKey; index: string; label: string }[] = [
   { key: 'jobs', index: '01', label: 'JOBS' },
@@ -50,6 +51,7 @@ onUnmounted(() => {
         <small class="mt-[3px] block font-mono text-[8.5px] uppercase tracking-[0.2em] text-dim"
           >LOCAL-FIRST</small
         >
+        <BarcodeMark seed="app:topbar" testid="barcode" tone="text-white/15" class="mt-1" />
       </div>
     </div>
 

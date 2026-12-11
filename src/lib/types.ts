@@ -157,7 +157,6 @@ export interface FilterSettings {
 export interface SearchSettings {
   enabled: boolean;
   run_with_worker: boolean;
-  provider: 'duckduckgo' | 'serpapi';
   /** Single term list, translated per source (search/Gupy/Wellfound/RemoteOK). */
   terms: string[];
   locations: string[];
@@ -185,6 +184,8 @@ export interface NotificationsSettings {
   min_score: number;
   /** 0 disables the coverage gate; percentage 0..100. */
   min_coverage_pct: number;
+  /** 0 disables the daily cap. */
+  max_per_day: number;
 }
 
 export interface SystemSettings {

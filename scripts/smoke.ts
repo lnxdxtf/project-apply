@@ -116,6 +116,17 @@ try {
   check('stats strip renders', (await cdp.count(byTestId('stat-total'))) === 1);
   const avg = (await cdp.text(byTestId('avg-score'))) ?? '';
   check('avg score is shown', /\d\.\d/.test(avg), avg.replace(/\s+/g, ' ').trim());
+  const avgValue = Number(avg.replace(/[^0-9.]/g, ''));
+  const expectedTone = avgValue > 7 ? 'text-lime' : avgValue >= 5 ? 'text-blue' : 'text-err';
+  const avgClass = await cdp.eval<string>(`document.querySelector('[data-testid="avg-score"]').className`);
+  const statAvgClass = await cdp.eval<string>(
+    `document.querySelector('[data-testid="stat-avg-score"] b')?.className ?? ''`
+  );
+  check(
+    'avg score color follows the value',
+    avgClass.includes(expectedTone) && statAvgClass.includes(expectedTone),
+    `value=${avgValue} tone=${expectedTone}`
+  );
 
   const newBanner = ((await cdp.text(byTestId('new-since-banner'))) ?? '').replace(/\s+/g, ' ').trim();
   check(
@@ -180,6 +191,10 @@ try {
   await Bun.sleep(400);
   const filteredOnly = await cdp.count('[data-testid^="job-row-"]');
   check('status filter works', filteredOnly > 0 && filteredOnly < totalRows, `${filteredOnly} filtered rows`);
+  const filteredBg = await cdp.eval<string>(
+    `getComputedStyle(document.querySelector('[data-testid^="job-row-"] summary')).backgroundColor`
+  );
+  check('filtered rows use the solid red background', filteredBg === 'rgb(57, 0, 9)', filteredBg);
   await cdp.click(byTestId('filter-new'));
   await Bun.sleep(400);
 
@@ -209,6 +224,24 @@ try {
   await Bun.sleep(500);
   const allRows = await cdp.count('[data-testid^="job-row-"]');
   check('all sources selected by default', (await cdp.eval<string>(`document.querySelector('[data-testid="source-all"]').getAttribute('aria-pressed')`)) === 'true');
+
+  const ageClasses = await cdp.eval<string[]>(
+    `Array.from(document.querySelectorAll('[data-testid="job-age"]')).map((el) => el.className)`
+  );
+  check(
+    'job age uses the age color scale',
+    ageClasses.some((value) => value.includes('text-lime')) &&
+      ageClasses.some((value) => value.includes('text-err')),
+    ageClasses.join(' | ')
+  );
+  const seeds = await cdp.eval<string[]>(
+    `Array.from(document.querySelectorAll('[data-testid="job-barcode"][data-seed], [data-testid="barcode"][data-seed]')).map((el) => el.getAttribute('data-seed'))`
+  );
+  check(
+    'every barcode has a unique seed',
+    seeds.length > jobCards && new Set(seeds).size === seeds.length,
+    `${seeds.length} seeds`
+  );
 
   await cdp.click(byTestId('source-remoteok'));
   await Bun.sleep(500);
@@ -509,11 +542,11 @@ try {
   check('scoring section renders', (await cdp.count(byTestId('section-scoring'))) === 1);
   check('background section renders', (await cdp.count(byTestId('section-background'))) === 1);
   check(
-    'discovery provider and key render',
-    (await cdp.count(byTestId('search-provider-duckduckgo'))) === 1 &&
-      (await cdp.count(byTestId('search-provider-serpapi'))) === 1 &&
-      (await cdp.count(byTestId('serpapi-key'))) === 1 &&
-      (await cdp.count(byTestId('serpapi-test'))) === 1
+    'discovery key renders without a provider switch',
+    (await cdp.count(byTestId('serpapi-key'))) === 1 &&
+      (await cdp.count(byTestId('serpapi-test'))) === 1 &&
+      (await cdp.count(byTestId('search-provider-serpapi'))) === 0 &&
+      (await cdp.count(byTestId('search-provider-duckduckgo'))) === 0
   );
   check(
     'wellfound source renders',
@@ -553,15 +586,6 @@ try {
     'generated queries preview renders',
     (await cdp.count('[data-testid="generated-query"]')) > 0
   );
-  await cdp.click(byTestId('search-provider-serpapi'));
-  await Bun.sleep(120);
-  check(
-    'provider switch selects serpapi',
-    (await cdp.eval<string>(
-      `document.querySelector('[data-testid="search-provider-serpapi"]').getAttribute('aria-pressed')`
-    )) === 'true'
-  );
-  await cdp.click(byTestId('search-provider-duckduckgo'));
   check(
     'autostart defaults on',
     (await cdp.eval<string>(
@@ -573,6 +597,12 @@ try {
     (await cdp.eval<string>(
       `document.querySelector('[data-testid="notifications-toggle"]').getAttribute('aria-pressed')`
     )) === 'false'
+  );
+  check(
+    'notifications max/day renders',
+    (await cdp.eval<string>(
+      `document.querySelector('[data-testid="notify-max-day"]')?.value`
+    )) === '6'
   );
   await cdp.click(byTestId('notifications-toggle'));
   await Bun.sleep(150);

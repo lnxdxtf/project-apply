@@ -742,30 +742,6 @@ pub fn percent_encode(input: &str) -> String {
     out
 }
 
-/// Reverts percent-encoding (used to unwrap DuckDuckGo redirect links).
-pub fn percent_decode(input: &str) -> String {
-    let bytes = input.as_bytes();
-    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        if bytes[index] == b'%' && index + 2 < bytes.len() {
-            let hex = &input[index + 1..index + 3];
-            if let Ok(value) = u8::from_str_radix(hex, 16) {
-                out.push(value);
-                index += 3;
-                continue;
-            }
-        }
-        if bytes[index] == b'+' {
-            out.push(b' ');
-        } else {
-            out.push(bytes[index]);
-        }
-        index += 1;
-    }
-    String::from_utf8_lossy(&out).to_string()
-}
-
 /// Extracts the JSON payload of `<script id="__NEXT_DATA__">` (Next.js pages).
 fn extract_next_data(html: &str) -> Option<Value> {
     let marker = html.find("id=\"__NEXT_DATA__\"")?;

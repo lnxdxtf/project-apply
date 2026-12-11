@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 
-const props = defineProps<{ seed: string; tone?: string }>();
+const props = withDefaults(
+  defineProps<{ seed: string; tone?: string; testid?: string }>(),
+  { testid: 'barcode' }
+);
 
-/** Deterministic bar widths from the job id — each role gets its own barcode. */
+/** Deterministic bar widths from the seed — every placement gets its own code. */
 const bars = computed(() => {
   let hash = 2166136261;
   for (let index = 0; index < props.seed.length; index++) {
@@ -23,7 +26,8 @@ const bars = computed(() => {
   <span
     :class="['flex h-[10px] items-stretch gap-[1px]', tone ?? 'text-white/25']"
     aria-hidden="true"
-    data-testid="job-barcode"
+    :data-testid="testid"
+    :data-seed="seed"
   >
     <i
       v-for="(width, index) in bars"

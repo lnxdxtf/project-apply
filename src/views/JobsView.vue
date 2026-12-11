@@ -2,9 +2,10 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 
 import FilterBar from '../components/FilterBar.vue';
+import BarcodeMark from '../components/BarcodeMark.vue';
 import JobRow from '../components/JobRow.vue';
 import StatsStrip from '../components/StatsStrip.vue';
-import { fmtNumber, loadMoreJobs, markNewSinceSeen, runCycleNow, setView, state, timeAgo, toggleNewSince } from '../lib/store';
+import { fmtNumber, loadMoreJobs, markNewSinceSeen, runCycleNow, scoreTone, setView, state, timeAgo, toggleNewSince } from '../lib/store';
 
 const jobs = computed(() => state.jobs);
 const stats = computed(() => state.stats);
@@ -82,10 +83,15 @@ watch(
           {{ fmtNumber(stats?.total ?? 0) }} TRACKED · {{ fmtNumber(stats?.new ?? 0) }} NEW ·
           {{ fmtNumber(stats?.shortlisted ?? 0) }} SHORTLISTED · UPDATED {{ lastRun }}
         </p>
+        <BarcodeMark seed="view:jobs" testid="barcode" tone="text-white/15" class="mt-3" />
       </div>
       <div class="shrink-0 pb-1.5 text-right">
         <div class="dk-lbl">AVG SCORE</div>
-        <div class="font-mono text-[44px] font-bold leading-none tracking-[-0.03em] text-lime" data-testid="avg-score">
+        <div
+          class="font-mono text-[44px] font-bold leading-none tracking-[-0.03em]"
+          :class="scoreTone(stats?.avg_score ?? 0)"
+          data-testid="avg-score"
+        >
           {{ (stats?.avg_score ?? 0).toFixed(1) }}<span class="text-[13px] tracking-normal text-dim">/10</span>
         </div>
       </div>
@@ -103,6 +109,7 @@ watch(
       <span class="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.1em] text-lime">
         <span class="pulse-dot" aria-hidden="true"></span>
         +{{ fmtNumber(state.newSinceCount) }} ROLES DISCOVERED SINCE YOUR LAST VISIT
+        <BarcodeMark seed="banner:new-since" testid="barcode" tone="text-lime/40" class="max-[900px]:hidden" />
       </span>
       <span class="flex gap-2">
         <button type="button" class="dk-btn" data-testid="new-since-toggle" @click="toggleNewSince">

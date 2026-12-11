@@ -91,6 +91,7 @@ const defaultSettings = (): Settings => ({
     enabled: false,
     min_score: 7,
     min_coverage_pct: 0,
+    max_per_day: 6,
   },
   system: {
     autostart: true,
@@ -98,7 +99,6 @@ const defaultSettings = (): Settings => ({
   search: {
     enabled: true,
     run_with_worker: false,
-    provider: 'duckduckgo',
     terms: ['rust', 'node', 'typescript', 'backend', 'full stack'],
     locations: ['brazil', 'latam', 'remote'],
     query_domains: ['jobs.lever.co', 'apply.workable.com'],
@@ -266,11 +266,11 @@ export function createDemo(): Demo {
         id: 4,
         ts: iso(12.6),
         level: 'warn',
-        scope: 'search:ddg',
-        message: 'source request failed',
+        scope: 'search:serpapi',
+        message: 'discovery failed',
         meta: null,
         run_id: 1,
-        error: 'DuckDuckGo asked for verification (rate limited) — cooling down',
+        error: 'SerpAPI key is not configured (Settings → 04 DISCOVERY)',
         updated_at: iso(12.6),
       },
       {

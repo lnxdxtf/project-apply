@@ -1,6 +1,6 @@
 //! One user-edited term list, translated into the shape each source expects.
 //!
-//! - Boolean search (DuckDuckGo/SerpAPI): one representative per concept.
+//! - Boolean search (SerpAPI): one representative per concept.
 //! - Gupy: Portuguese query variants.
 //! - Wellfound: role slugs (English).
 //! - RemoteOK: tags.

@@ -200,6 +200,23 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
         None,
     );
 
+    let mut planned = planned;
+    planned.retain(|(label, _)| match source_cooldown_until(db, label) {
+        Some(until) => {
+            log_run(
+                app,
+                db,
+                run_id,
+                "warn",
+                label,
+                format!("skipped - cooling down until {}", until.to_rfc3339()),
+                None,
+            );
+            false
+        }
+        None => true,
+    });
+
     if profile.is_none() {
         log(
             app,
@@ -250,6 +267,7 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
     while let Some((label, result)) = stream.next().await {
         match result {
             Ok(mut jobs) => {
+                clear_source_cooldown(db, &label);
                 let fetched = jobs.len() as u32;
                 fetched_by_label.insert(label.clone(), fetched);
                 summary.fetched += fetched;
@@ -268,9 +286,10 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
                 all_jobs.extend(jobs);
             }
             Err(err) => {
-                // A rate-limited discovery provider is expected, not a failure.
-                let cooling = err.contains("cooling down");
-                if !cooling {
+                let limited = rate_limited(&err);
+                if limited {
+                    set_source_cooldown(db, &label);
+                } else {
                     summary.errors += 1;
                 }
                 summary.sources.push(SourceSummary {
@@ -283,9 +302,13 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
                     app,
                     db,
                     run_id,
-                    if cooling { "warn" } else { "error" },
+                    if limited { "warn" } else { "error" },
                     &label,
-                    "source request failed",
+                    if limited {
+                        "source rate-limited - cooling down"
+                    } else {
+                        "source request failed"
+                    },
                     Some(&err),
                 );
             }
@@ -507,7 +530,7 @@ fn planned_sources(settings: &crate::settings::Settings) -> Vec<(String, SourceK
     }
     if settings.search.enabled && settings.search.run_with_worker {
         planned.push((
-            format!("search:{}", settings.search.provider),
+            "search:serpapi".into(),
             SourceKind::Search(Box::new(settings.search.clone())),
         ));
     }
@@ -515,7 +538,7 @@ fn planned_sources(settings: &crate::settings::Settings) -> Vec<(String, SourceK
     planned
 }
 
-/// Discovery-only run (DuckDuckGo or SerpAPI), triggered manually from Settings.
+/// Discovery-only run (SerpAPI), triggered manually from Settings.
 pub async fn run_discovery(app: AppHandle, state: Arc<AppState>) -> AppResult<()> {
     if state
         .worker
@@ -567,34 +590,7 @@ async fn run_discovery_inner(app: &AppHandle, state: &Arc<AppState>) -> AppResul
     let db = &state.db;
     let settings = db.get_settings()?;
     let profile = db.get_profile()?;
-    let scope = if settings.search.provider == "serpapi" {
-        "search:serpapi"
-    } else {
-        "search:ddg"
-    };
-
-    // A previous DDG block survives restarts: honour it before starting a run.
-    if settings.search.provider == "duckduckgo" {
-        if let Ok(Some(until)) = db.get_meta("search_cooldown_until") {
-            if let Ok(parsed) = DateTime::parse_from_rfc3339(&until) {
-                let timestamp = parsed.with_timezone(&Utc).timestamp();
-                if timestamp > Utc::now().timestamp() {
-                    search::restore_cooldown(timestamp);
-                }
-            }
-        }
-        if let Some(reason) = search::cooling_down() {
-            log(
-                app,
-                db,
-                "warn",
-                scope,
-                format!("discovery skipped — {reason}"),
-                None,
-            );
-            return Ok(());
-        }
-    }
+    let scope = "search:serpapi";
 
     let run_id = db.start_run("discovery")?;
     let started_at = Utc::now().to_rfc3339();
@@ -608,19 +604,7 @@ async fn run_discovery_inner(app: &AppHandle, state: &Arc<AppState>) -> AppResul
         format!("discovery run #{run_id} started"),
         None,
     );
-    log_run(
-        app,
-        db,
-        run_id,
-        "running",
-        scope,
-        if settings.search.provider == "serpapi" {
-            "querying SerpAPI…"
-        } else {
-            "querying DuckDuckGo…"
-        },
-        None,
-    );
+    log_run(app, db, run_id, "running", scope, "querying SerpAPI…", None);
 
     let mut summary = RunSummary {
         run_id,
@@ -634,9 +618,6 @@ async fn run_discovery_inner(app: &AppHandle, state: &Arc<AppState>) -> AppResul
     let mut notifiable: Vec<Job> = Vec::new();
     match search::discover(&client, &settings.search).await {
         Ok(jobs) => {
-            if settings.search.provider == "duckduckgo" {
-                let _ = db.set_meta("search_cooldown_until", "");
-            }
             let found = jobs.len() as u32;
             summary.fetched = found;
             for normalized in jobs {
@@ -669,55 +650,36 @@ async fn run_discovery_inner(app: &AppHandle, state: &Arc<AppState>) -> AppResul
                 ),
                 None,
             );
-            if settings.search.provider == "serpapi" {
-                if let Some(key) = crate::keychain::serpapi_key() {
-                    if let Ok((remaining, plan)) = search::serpapi_account(&client, &key).await {
-                        log_run(
-                            app,
-                            db,
-                            run_id,
-                            "ok",
-                            scope,
-                            format!(
-                                "serpapi {} · {} search(es) left",
-                                plan.unwrap_or_else(|| "plan".into()),
-                                remaining
-                                    .map(|value| value.to_string())
-                                    .unwrap_or_else(|| "?".into())
-                            ),
-                            None,
-                        );
-                    }
+            if let Some(key) = crate::keychain::serpapi_key() {
+                if let Ok((remaining, plan)) = search::serpapi_account(&client, &key).await {
+                    log_run(
+                        app,
+                        db,
+                        run_id,
+                        "ok",
+                        scope,
+                        format!(
+                            "serpapi {} · {} search(es) left",
+                            plan.unwrap_or_else(|| "plan".into()),
+                            remaining
+                                .map(|value| value.to_string())
+                                .unwrap_or_else(|| "?".into())
+                        ),
+                        None,
+                    );
                 }
             }
         }
         Err(err) => {
             let message = err.to_string();
-            let cooling = message.contains("cooling down")
-                || message.contains("on cooldown")
-                || message.contains("blocked");
-            if cooling && settings.search.provider == "duckduckgo" {
-                let until = search::cooldown_until();
-                if until > Utc::now().timestamp() {
-                    if let Some(date) = DateTime::<Utc>::from_timestamp(until, 0) {
-                        let _ = db.set_meta("search_cooldown_until", &date.to_rfc3339());
-                    }
-                }
-            }
-            if !cooling {
-                summary.errors += 1;
-            }
+            summary.errors += 1;
             log_run(
                 app,
                 db,
                 run_id,
-                if cooling { "warn" } else { "error" },
+                "error",
                 scope,
-                if cooling {
-                    "discovery skipped — provider cooling down"
-                } else {
-                    "discovery failed"
-                },
+                "discovery failed",
                 Some(&message),
             );
         }
@@ -852,7 +814,7 @@ async fn fetch_source(
             ("himalayas".to_string(), result)
         }
         SourceKind::Search(config) => {
-            let label = format!("search:{}", config.provider);
+            let label = "search:serpapi".to_string();
             let result = search::discover(&client, &config)
                 .await
                 .map(|jobs| sources::dedupe(jobs))
@@ -915,6 +877,37 @@ pub fn send_test_notification(app: &AppHandle) {
     play_notification_sound(app);
 }
 
+const SOURCE_COOLDOWN_MINUTES: i64 = 45;
+
+fn rate_limited(message: &str) -> bool {
+    message.contains("HTTP 429")
+        || message.contains("429 Too Many Requests")
+        || message.contains("Too Many Requests")
+}
+
+fn source_cooldown_until(db: &Db, label: &str) -> Option<DateTime<Utc>> {
+    let key = format!("source_cooldown.{label}");
+    let raw = db.get_meta(&key).ok().flatten()?;
+    let until = DateTime::parse_from_rfc3339(&raw).ok()?.with_timezone(&Utc);
+    if until > Utc::now() {
+        Some(until)
+    } else {
+        let _ = db.set_meta(&key, "");
+        None
+    }
+}
+
+fn set_source_cooldown(db: &Db, label: &str) -> Option<DateTime<Utc>> {
+    let until = Utc::now() + chrono::Duration::minutes(SOURCE_COOLDOWN_MINUTES);
+    db.set_meta(&format!("source_cooldown.{label}"), &until.to_rfc3339())
+        .ok()?;
+    Some(until)
+}
+
+fn clear_source_cooldown(db: &Db, label: &str) {
+    let _ = db.set_meta(&format!("source_cooldown.{label}"), "");
+}
+
 fn send_notifications(
     app: &AppHandle,
     db: &Db,
@@ -925,18 +918,14 @@ fn send_notifications(
     if !config.enabled || jobs.is_empty() {
         return;
     }
-    let min_coverage = (config.min_coverage_pct / 100.0).clamp(0.0, 1.0);
     let mut hits: Vec<&Job> = jobs
         .iter()
         .filter(|job| {
-            job.score >= config.min_score
-                || (config.min_coverage_pct > 0.0
-                    && job
-                        .match_data
-                        .as_ref()
-                        .map(|data| data.coverage)
-                        .unwrap_or(0.0)
-                        >= min_coverage)
+            notification_match(
+                job.score,
+                job.match_data.as_ref().map(|data| data.coverage),
+                config,
+            )
         })
         .collect();
     if hits.is_empty() {
@@ -947,6 +936,37 @@ fn send_notifications(
             .partial_cmp(&a.score)
             .unwrap_or(std::cmp::Ordering::Equal)
     });
+
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let stored_date = db.get_meta("notify_date").ok().flatten();
+    let stored_count = if stored_date.as_deref() == Some(today.as_str()) {
+        db.get_meta("notify_count")
+            .ok()
+            .flatten()
+            .and_then(|value| value.parse::<u32>().ok())
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    if daily_cap_hit(
+        &today,
+        stored_date.as_deref(),
+        stored_count,
+        config.max_per_day,
+    ) {
+        log(
+            app,
+            db,
+            "info",
+            "system",
+            format!(
+                "notification suppressed - daily cap reached ({}/{})",
+                stored_count, config.max_per_day
+            ),
+            None,
+        );
+        return;
+    }
 
     let total = hits.len();
     let mut body = hits
@@ -960,23 +980,49 @@ fn send_notifications(
     }
 
     use tauri_plugin_notification::NotificationExt;
-    if let Err(err) = app
+    match app
         .notification()
         .builder()
         .title(format!("{total} role(s) discovered"))
         .body(body)
         .show()
     {
-        log(
-            app,
-            db,
-            "warn",
-            "system",
-            format!("notification failed: {err}"),
-            None,
-        );
+        Ok(()) => {
+            let _ = db.set_meta("notify_date", &today);
+            let _ = db.set_meta("notify_count", &(stored_count + 1).to_string());
+            play_notification_sound(app);
+        }
+        Err(err) => {
+            log(
+                app,
+                db,
+                "warn",
+                "system",
+                format!("notification failed: {err}"),
+                None,
+            );
+        }
     }
-    play_notification_sound(app);
+}
+
+/// Score and coverage are both required when a coverage gate is configured.
+fn notification_match(
+    score: f32,
+    coverage: Option<f32>,
+    config: &crate::settings::Notifications,
+) -> bool {
+    if score < config.min_score {
+        return false;
+    }
+    if config.min_coverage_pct <= 0.0 {
+        return true;
+    }
+    let min_coverage = (config.min_coverage_pct / 100.0).clamp(0.0, 1.0);
+    coverage.unwrap_or(0.0) >= min_coverage
+}
+
+fn daily_cap_hit(today: &str, stored_date: Option<&str>, count: u32, max: u32) -> bool {
+    max > 0 && stored_date == Some(today) && count >= max
 }
 
 struct PersistOutcome {
@@ -1100,5 +1146,59 @@ mod tests {
                 .iter()
                 .any(|label| label.starts_with("gupy:"))
         );
+    }
+
+    #[test]
+    fn coverage_gate_requires_both_when_configured() {
+        let mut config = crate::settings::Notifications {
+            enabled: true,
+            min_score: 7.0,
+            min_coverage_pct: 50.0,
+            max_per_day: 6,
+        };
+        assert!(notification_match(7.5, Some(0.6), &config));
+        assert!(!notification_match(7.5, Some(0.4), &config));
+        assert!(!notification_match(6.9, Some(0.9), &config));
+
+        config.min_coverage_pct = 0.0;
+        assert!(notification_match(7.0, None, &config));
+        assert!(!notification_match(6.9, None, &config));
+    }
+
+    #[test]
+    fn daily_cap_only_counts_today() {
+        assert!(daily_cap_hit("2026-12-11", Some("2026-12-11"), 6, 6));
+        assert!(!daily_cap_hit("2026-12-11", Some("2026-12-11"), 5, 6));
+        assert!(!daily_cap_hit("2026-12-11", Some("2026-12-10"), 6, 6));
+        assert!(!daily_cap_hit("2026-12-11", Some("2026-12-11"), 99, 0));
+    }
+
+    #[test]
+    fn recognizes_rate_limits() {
+        assert!(rate_limited(
+            "HTTP 429 Too Many Requests em https://programathor.com.br/jobs"
+        ));
+        assert!(!rate_limited("HTTP 500 Internal Server Error"));
+    }
+
+    #[test]
+    fn source_cooldown_roundtrip() {
+        let path = std::env::temp_dir().join(format!(
+            "project-apply-cooldown-{}.sqlite3",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let db = Db::open(&path).expect("open db");
+
+        assert!(source_cooldown_until(&db, "programathor").is_none());
+        assert!(set_source_cooldown(&db, "programathor").is_some());
+        assert!(source_cooldown_until(&db, "programathor").is_some());
+        clear_source_cooldown(&db, "programathor");
+        assert!(source_cooldown_until(&db, "programathor").is_none());
+
+        drop(db);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
     }
 }

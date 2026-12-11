@@ -168,6 +168,17 @@ const statusLabel = computed(() => {
 
 const isFiltered = computed(() => props.job.status === 'filtered_out');
 
+const ageClass = computed(() => {
+  const raw = props.job.posted_at ?? props.job.first_seen_at;
+  const timestamp = new Date(raw).getTime();
+  if (!Number.isFinite(timestamp)) return 'text-dim';
+  const hours = (Date.now() - timestamp) / 3_600_000;
+  if (hours <= 24) return 'text-lime';
+  if (hours <= 24 * 7) return 'text-blue';
+  if (hours <= 24 * 21) return 'text-amber';
+  return 'text-err';
+});
+
 interface FilterBadge {
   label: string;
   reason: string;
@@ -251,7 +262,7 @@ function restore() {
   >
     <summary
       class="dk-sum relative max-[900px]:grid-cols-[48px_minmax(0,1fr)_14px] max-[900px]:gap-3"
-      :class="{ 'bg-err/50': isFiltered }"
+      :class="{ 'is-filtered': isFiltered }"
     >
       <span :class="['dk-score', scoreClass]" data-testid="job-score">{{
         job.score.toFixed(1)
@@ -351,7 +362,8 @@ function restore() {
       >
       <span
         class="text-right font-mono text-[10.5px] max-[900px]:hidden"
-        :class="isFiltered ? 'text-white/75' : 'text-dim'"
+        :class="ageClass"
+        data-testid="job-age"
         >{{ timeAgo(job.posted_at ?? job.first_seen_at) }}</span
       >
       <span class="dk-chev" :class="isFiltered ? 'border-white/70' : ''" aria-hidden="true"></span>
@@ -375,7 +387,7 @@ function restore() {
           data-testid="job-filter-overflow"
           >+{{ hiddenBadges }}</span
         >
-        <BarcodeMark :seed="job.id" :tone="isFiltered ? 'text-white/45' : undefined" />
+        <BarcodeMark :seed="`job:${job.id}`" testid="job-barcode" :tone="isFiltered ? 'text-white/45' : undefined" />
       </span>
     </summary>
 

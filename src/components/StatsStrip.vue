@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 
-import { fmtNumber, state } from '../lib/store';
+import { fmtNumber, scoreTone, state } from '../lib/store';
+import BarcodeMark from './BarcodeMark.vue';
 
 const items = computed(() => {
   const stats = state.stats;
@@ -21,7 +22,7 @@ const items = computed(() => {
     {
       label: 'AVG SCORE',
       value: stats.avg_score.toFixed(1),
-      tone: 'text-lime',
+      tone: scoreTone(stats.avg_score),
       hint: '',
       title: '',
     },
@@ -56,6 +57,12 @@ const items = computed(() => {
         class="mt-0.5 block font-mono text-[8.5px] uppercase tracking-[0.08em] text-dim"
         >{{ item.hint }}</span
       >
+      <BarcodeMark
+        :seed="`stat:${item.label.toLowerCase().replace(' ', '-')}`"
+        testid="barcode"
+        tone="text-white/12"
+        class="mt-1.5"
+      />
     </div>
   </div>
 </template>

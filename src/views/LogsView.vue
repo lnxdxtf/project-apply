@@ -3,6 +3,7 @@ import { computed } from 'vue';
 
 import LogTerminal from '../components/LogTerminal.vue';
 import WorkerCard from '../components/WorkerCard.vue';
+import BarcodeMark from '../components/BarcodeMark.vue';
 import { clearLogs, fmtNumber, latestLogRunId, runCycleNow, state } from '../lib/store';
 
 const levels = [
@@ -44,6 +45,7 @@ const cells = computed(() => [
           LIVE FEED · RUN #{{ latestLogRunId() ?? summary?.run_id ?? '—' }} · {{ (summary?.trigger ?? 'manual').toUpperCase() }}
           <span v-if="summary?.finished_at"> · {{ fmtNumber(summary?.fetched ?? 0) }} FETCHED</span>
         </p>
+        <BarcodeMark seed="view:logs" testid="barcode" tone="text-white/15" class="mt-3" />
       </div>
       <div class="shrink-0 pb-1.5">
         <span class="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.14em] text-lime" data-testid="live-badge">
