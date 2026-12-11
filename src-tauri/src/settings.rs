@@ -124,7 +124,7 @@ impl Default for SystemSettings {
 }
 
 /// How the 0-10 match score is built: `10 × fit × stack^curve`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Scoring {
     /// Relative weights of the fit components (normalised at scoring time).
@@ -159,12 +159,16 @@ impl Default for Scoring {
 pub struct Sources {
     /// Ashby job board slugs, e.g. "linear" -> https://jobs.ashbyhq.com/linear
     pub ashby: Vec<String>,
+    pub ashby_enabled: bool,
     /// Greenhouse board tokens, e.g. "gitlab"
     pub greenhouse: Vec<String>,
+    pub greenhouse_enabled: bool,
     /// Lever board slugs, e.g. "supermove" -> https://jobs.lever.co/supermove
     pub lever: Vec<String>,
+    pub lever_enabled: bool,
     /// Workable account slugs, e.g. "huggingface"
     pub workable: Vec<String>,
+    pub workable_enabled: bool,
     pub remoteok: bool,
     /// Keyless remote-job feeds.
     pub remotive: bool,
@@ -181,7 +185,9 @@ impl Default for Sources {
     fn default() -> Self {
         Self {
             ashby: vec!["linear".into(), "ramp".into()],
+            ashby_enabled: true,
             greenhouse: vec!["gitlab".into(), "coinbase".into()],
+            greenhouse_enabled: true,
             lever: vec![
                 "supermove".into(),
                 "nava".into(),
@@ -189,11 +195,13 @@ impl Default for Sources {
                 "traackr".into(),
                 "voltus".into(),
             ],
+            lever_enabled: true,
             workable: vec![
                 "huggingface".into(),
                 "datavisor-jobs".into(),
                 "performyard".into(),
             ],
+            workable_enabled: true,
             remoteok: true,
             remotive: true,
             weworkremotely: true,
@@ -226,7 +234,7 @@ impl Default for Schedule {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Filters {
     pub remote_only: bool,

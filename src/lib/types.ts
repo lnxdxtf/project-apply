@@ -10,7 +10,7 @@ export interface ScoreBreakdown {
   recency: number;
   matched_skills: string[];
   missing_skills: string[];
-  /** Skills the posting mentions (catalog + profile terms), when scored by the current backend. */
+  /** Skills the posting mentions, when scored by the current backend. */
   role_skills?: string[];
   /** Subset of `role_skills` that is not on the resume. */
   gap_skills?: string[];
@@ -109,9 +109,13 @@ export interface WorkerStatus {
 
 export interface SourcesSettings {
   ashby: string[];
+  ashby_enabled: boolean;
   greenhouse: string[];
+  greenhouse_enabled: boolean;
   lever: string[];
+  lever_enabled: boolean;
   workable: string[];
+  workable_enabled: boolean;
   wellfound: boolean;
   gupy: boolean;
   remoteok: boolean;

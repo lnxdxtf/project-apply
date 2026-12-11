@@ -60,8 +60,11 @@ cargo check
    - pontua cada vaga de 0 a 10 e aplica os filtros must-have;
    - emite logs ao vivo (`worker-log`), resumo de ciclo (`worker-run`) e atualização de vagas.
 3. **Agendador** com intervalo em minutos e `run_on_start`.
-4. **Currículo:** importa PDF (extração de texto em Rust), detecta skills, senioridade,
-   anos de experiência, idiomas, e-mail, telefone e links. Também aceita texto colado.
+4. **Currículo:** importa PDF (extração de texto em Rust), lê a seção de skills do próprio CV,
+   senioridade, anos de experiência, idiomas, e-mail, telefone e links. Também aceita texto
+   colado. As skills podem ser editadas (add/remove) na mão, mas o app não sugere um catálogo.
+   **CLEAR RESUME** apaga o perfil e o app segue buscando (score neutro). Settings e Profile
+   têm **auto-save** com debounce; não existe botão SAVE.
 5. **Filtros configuráveis:** somente remoto, termos obrigatórios, termos bloqueados,
    localizações aceitas, cargos bloqueados e score mínimo.
 6. **Busca e filtros da lista:** status, score mínimo, gaps/cobertura, fontes
@@ -84,7 +87,7 @@ cargo check
 
 | Fonte | Endpoint | Config |
 | --- | --- | --- |
-| Ashby | `api.ashbyhq.com/posting-api/job-board/<slug>` | lista de slugs |
+| Ashby | `api.ashbyhq.com/posting-api/job-board/<slug>` | switch + lista de slugs |
 | Greenhouse | `boards-api.greenhouse.io/v1/boards/<token>/jobs?content=true` | lista de tokens |
 | Lever | `api.lever.co/v0/postings/<slug>?mode=json` | lista de slugs |
 | Workable | `apply.workable.com/api/v1/widget/accounts/<slug>?details=true` | lista de contas |
@@ -100,7 +103,8 @@ cargo check
 Para achar o slug do Ashby: `https://jobs.ashbyhq.com/<slug>`.
 Para Greenhouse: `https://boards.greenhouse.io/<token>`.
 Para Lever/Workable: use **Add a company** em Settings → 01 SOURCES — o app testa o nome nos
-quatro ATS e adiciona o board que responder.
+quatro ATS e adiciona o board que responder. Cada ATS (Ashby, Greenhouse, Lever, Workable) tem
+um switch **ENABLED** próprio; desligar mantém os slugs salvos e só para de buscá-los.
 
 **Brasil**: Gupy é o maior ATS do país — o worker consulta o portal público com os termos
 traduzidos para PT (`desenvolvedor`, `engenheiro de software`, `backend`, `dados`…).
@@ -136,6 +140,10 @@ Camada opcional em **Settings → 04 DISCOVERY**:
   busca (1 representante por conceito), Gupy (variantes PT), Wellfound (role slug) e RemoteOK (tag).
   O preview no Settings mostra o que cada fonte vai receber. `developer`/`desenvolvedor` caem no
   mesmo conceito; `backend developer` → `backend`/`backend-engineer`.
+- Os termos também **filtram todas as vagas** no ingest/rescore: passa quem tem qualquer termo
+  (ou variante PT) no título/descrição; o resto vira `filtered_out` com motivo
+  `outside search terms`. Lista vazia desliga a regra. Para CVs não-tech, edite os termos
+  (`sales`, `account executive`, `marketing`…) e refine em FILTER RULES.
 - Os termos (`terms` + `locations` + `query_domains`) geram as queries booleanas, uma por domínio:
   `site:jobs.lever.co ("rust" OR "typescript") ("brazil" OR "latam" OR "remote")`.
 - Migração: as listas antigas de Gupy/Wellfound/override são fundidas no campo único, mantendo
@@ -159,6 +167,14 @@ Camada opcional em **Settings → 04 DISCOVERY**:
   interrompem as outras. Ao final de cada rodada, o log mostra o plano e quantas buscas restam.
 - As fontes diretas (Lever/Workable/Remotive/WWR/Jobicy/Wellfound) seguem funcionando
   independentemente da busca.
+
+## Auto-save
+
+Settings e Profile salvam automaticamente **800 ms após a última mudança**, sem botão SAVE.
+O indicador `AUTO-SAVE / SAVING… / SAVED` confirma. Mudanças que afetam vagas
+(filters, scoring, search terms) disparam o rescore; schedule/sources/system/notifications
+salvam sem rescore. No Profile, edições de contato não rescoram; skills/senioridade/raw text
+rescoram. O `RESET` recarrega o último estado salvo.
 
 ## Logs
 
@@ -205,18 +221,19 @@ Boards grandes (Greenhouse ~3,6 MB) fazem retry automático com backoff e timeou
 score = 10 × fit × stack^curva
 ```
 
-- **stack** (0..1): cobertura do stack citado no anúncio. Título pesa 60%, descrição 40%;
-  a descrição usa `(acertos + 1) / (skills + 2)` (suavização), então 1/1 não vira 100% e
-  vaga sem stack reconhecida fica em 50% (neutro). Títulos também casam os aliases do
-  catálogo ("Node" → Node.js, "ReactJS" → React).
-- **fit** (0..1): média ponderada de cargo (mesma área 2.5 · tech adjacente 1.8 · fora 0),
+- **stack** (0..1): fração das suas skills do CV citadas na vaga; um acerto no título dá um
+  bônus de 15% (máx. 0.85 sem título). Sem catálogo, a vaga não “exige” skills conhecidas: o
+  que conta é quantas das suas skills aparecem no anúncio.
+- **fit** (0..1): média ponderada de cargo (mesma área 2.5 · tech adjacente 1.8 · fora 0.5),
   senioridade (igual 1.5 · 1 nível 1.0 · 2 níveis 0.4), remoto (1.0 / 0.35) e recência
   (≤3d 1.0 · ≤7d 0.85 · ≤14d 0.65 · ≤30d 0.45 · antiga 0.25). Pesos em
   **Settings → 05 SCORING** (defaults 2.5 / 1.5 / 1 / 1).
 - **curva**: 0.70 suave · **0.85 equilibrado** · 1.00 estrito.
 
-Cargos de vendas, marketing, suporte, produto, jurídico e pre-sales (solutions architect,
-sales engineer) recebem 0 no componente de cargo. "Senior / Staff" conta como senior.
+As famílias (engenharia, vendas, marketing, design, produto, suporte, finanças, jurídico,
+recruiting, etc.) são inferidas do **texto do CV + skills**, não de um catálogo fixo. Um cargo
+tech sem família reconhecida não zera: fica no neutro (1.8). Cargos não-tech sem match ficam em
+0.5, em vez de 0.
 
 **Stacks evitadas** (Settings → 05): skill citada no título e ausente do CV → stack 0; só no
 corpo → stack −30%. **Vagas sem nível** contam como mid por default.
@@ -276,16 +293,17 @@ mobile ela continua ali, já que o bloco direito é oculto.
 
 ## Cobertura de skills
 
-Cada vaga guarda no `match_data` as skills reconhecidas no anúncio (`role_skills`), os gaps
-(`gap_skills`) e a `coverage` = matched / role_skills. A linha da lista mostra
-`▰▰▰▰▱▱ 72% · 6 MATCHED · 6 GAPS` e a sidebar repete o número com a legenda
-"N OF M ROLE SKILLS ON YOUR CV".
+Cada vaga guarda no `match_data`:
+- **matched**: skills do CV citadas na vaga;
+- **gap_skills**: skills extraídas da seção de requisitos da vaga que não estão no CV;
+- **missing_skills**: skills do CV que a vaga não cita;
+- **coverage** = matched / skills do CV.
 
-O scan é feito em Rust com **Aho-Corasick** (uma passada sobre o texto, não 150 buscas) e
-fronteira de palavra: "Go" não casa com "algorithms", "Java" não casa com "JavaScript".
-Títulos casam aliases ("Node", "ReactJS", "golang"); na descrição só os nomes canônicos
-entram, para não inflar a cobertura com termos ambíguos. O badge da lista mostra a
-cobertura **crua**; o score usa o `stack` ponderado (título 60%) exibido no breakdown.
+A linha mostra `▰▰▰▰▱▱ 72% · 6 MATCHED · 6 GAPS` e a sidebar repete o número.
+As skills da vaga vêm da seção `Requirements`/`Qualifications`/`Requisitos` (bullets,
+vírgulas, `;`, `|`, `/`), com limpeza de prefixos (“experience with”, “knowledge of”) e limite
+de 5 palavras por item. Sem seção de requisitos, gaps fica vazio. O scan usa fronteira de
+palavra ("Go" não casa com "algorithms", "Java" não casa com "JavaScript").
 
 ## Estrutura
 

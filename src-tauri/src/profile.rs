@@ -1,6 +1,3 @@
-use std::sync::OnceLock;
-
-use aho_corasick::AhoCorasick;
 use chrono::Utc;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -23,295 +20,224 @@ pub struct Profile {
     pub updated_at: Option<String>,
 }
 
-/// (canonical name, [aliases]) — order is preserved in the UI.
-const SKILLS: &[(&str, &[&str])] = &[
-    ("Rust", &["rust", "rustlang"]),
-    ("TypeScript", &["typescript", "ts"]),
-    ("JavaScript", &["javascript", "js", "ecmascript"]),
-    ("Python", &["python"]),
-    ("Go", &["golang"]),
-    ("Java", &["java"]),
-    ("Kotlin", &["kotlin"]),
-    ("Swift", &["swift"]),
-    ("C++", &["c++", "cpp"]),
-    ("C#", &["c#", "csharp", ".net core", "dotnet"]),
-    ("PHP", &["php"]),
-    ("Ruby", &["ruby"]),
-    ("Elixir", &["elixir"]),
-    ("Dart", &["dart"]),
-    ("Scala", &["scala"]),
-    ("Solidity", &["solidity"]),
-    ("Vyper", &["vyper"]),
-    ("SQL", &["sql"]),
-    ("Bash", &["bash", "shell script"]),
-    ("Vue", &["vue", "vue.js", "vuejs", "vue 3"]),
-    ("Nuxt", &["nuxt", "nuxt.js"]),
-    ("React", &["react", "react.js", "reactjs"]),
-    ("Next.js", &["next.js", "nextjs"]),
-    ("Svelte", &["svelte", "sveltekit"]),
-    ("Angular", &["angular"]),
-    ("Tailwind CSS", &["tailwind", "tailwindcss"]),
-    ("Sass", &["sass", "scss"]),
-    ("HTML", &["html", "html5"]),
-    ("CSS", &["css", "css3"]),
-    ("Vite", &["vite"]),
-    ("Webpack", &["webpack"]),
-    ("Farm", &["farm", "farmfe"]),
-    ("Redux", &["redux"]),
-    ("Pinia", &["pinia"]),
-    ("Storybook", &["storybook"]),
-    ("Three.js", &["three.js", "threejs"]),
-    ("D3.js", &["d3.js", "d3js"]),
-    ("GSAP", &["gsap"]),
-    ("WebGL", &["webgl"]),
-    ("Accessibility", &["accessibility", "a11y", "wcag"]),
-    ("Node.js", &["node.js", "nodejs", "node"]),
-    ("Bun", &["bun"]),
-    ("Deno", &["deno"]),
-    ("Express", &["express", "express.js", "expressjs"]),
-    ("Fastify", &["fastify"]),
-    ("NestJS", &["nestjs", "nest.js"]),
-    ("Hono", &["hono"]),
-    ("Axum", &["axum"]),
-    ("Actix", &["actix", "actix-web"]),
-    ("Tokio", &["tokio"]),
-    ("Django", &["django"]),
-    ("Flask", &["flask"]),
-    ("FastAPI", &["fastapi"]),
-    ("Spring Boot", &["spring boot", "spring"]),
-    ("Laravel", &["laravel"]),
-    ("Rails", &["rails", "ruby on rails"]),
-    ("gRPC", &["grpc"]),
-    ("GraphQL", &["graphql"]),
-    ("REST", &["rest api", "restful"]),
-    ("WebSockets", &["websocket", "websockets"]),
-    ("RabbitMQ", &["rabbitmq"]),
-    ("Kafka", &["kafka"]),
-    ("Redis", &["redis"]),
-    ("PostgreSQL", &["postgresql", "postgres"]),
-    ("MySQL", &["mysql"]),
-    ("SQLite", &["sqlite"]),
-    ("MongoDB", &["mongodb", "mongo"]),
-    ("ClickHouse", &["clickhouse"]),
-    ("Elasticsearch", &["elasticsearch", "elastic search"]),
-    ("Prisma", &["prisma"]),
-    ("Drizzle", &["drizzle"]),
-    ("SQLx", &["sqlx"]),
-    ("Diesel", &["diesel"]),
-    ("Docker", &["docker"]),
-    ("Kubernetes", &["kubernetes", "k8s"]),
-    ("Terraform", &["terraform"]),
-    ("AWS", &["aws", "amazon web services"]),
-    ("GCP", &["gcp", "google cloud"]),
-    ("Azure", &["azure"]),
-    ("Cloudflare", &["cloudflare", "workers"]),
-    ("Nginx", &["nginx"]),
-    ("Linux", &["linux"]),
-    (
-        "CI/CD",
-        &["ci/cd", "continuous integration", "continuous delivery"],
-    ),
-    ("GitHub Actions", &["github actions"]),
-    ("GitLab CI", &["gitlab ci"]),
-    ("Observability", &["observability", "monitoring"]),
-    ("Prometheus", &["prometheus"]),
-    ("Grafana", &["grafana"]),
-    ("OpenTelemetry", &["opentelemetry", "otel"]),
-    ("Sentry", &["sentry"]),
-    ("Ethereum", &["ethereum"]),
-    ("EVM", &["evm", "ethereum virtual machine"]),
-    ("Foundry", &["foundry"]),
-    ("Hardhat", &["hardhat"]),
-    ("ethers.js", &["ethers.js", "ethers"]),
-    ("viem", &["viem"]),
-    ("wagmi", &["wagmi"]),
-    ("web3.js", &["web3.js", "web3js"]),
-    ("IPFS", &["ipfs"]),
-    ("The Graph", &["the graph", "subgraph"]),
-    ("Chainlink", &["chainlink"]),
-    ("DeFi", &["defi", "decentralized finance"]),
-    ("NFT", &["nft", "nfts"]),
-    ("Layer 2", &["layer 2", "l2", "rollup"]),
-    ("Arbitrum", &["arbitrum"]),
-    ("Optimism", &["optimism"]),
-    ("Base", &["base chain"]),
-    ("Polygon", &["polygon"]),
-    ("Solana", &["solana"]),
-    ("Anchor", &["anchor framework"]),
-    ("Cosmos", &["cosmos", "cosmos sdk"]),
-    ("Substrate", &["substrate", "polkadot"]),
-    ("Bitcoin", &["bitcoin"]),
-    (
-        "Lightning Network",
-        &["lightning network", "lightning labs"],
-    ),
-    (
-        "Zero-knowledge",
-        &["zero-knowledge", "zero knowledge", "zk", "zkp"],
-    ),
-    ("zkSync", &["zksync"]),
-    ("StarkNet", &["starknet", "cairo"]),
-    ("WalletConnect", &["walletconnect"]),
-    ("MetaMask", &["metamask"]),
-    ("Smart Contracts", &["smart contract", "smart contracts"]),
-    ("Account Abstraction", &["account abstraction", "erc-4337"]),
-    ("PyTorch", &["pytorch"]),
-    ("TensorFlow", &["tensorflow"]),
-    ("LangChain", &["langchain"]),
-    ("OpenAI", &["openai", "gpt-4", "gpt4", "chatgpt"]),
-    ("Anthropic", &["anthropic", "claude"]),
-    ("Hugging Face", &["hugging face", "huggingface"]),
-    ("RAG", &["rag", "retrieval augmented generation"]),
-    (
-        "Vector Databases",
-        &[
-            "vector database",
-            "pgvector",
-            "pinecone",
-            "qdrant",
-            "weaviate",
-        ],
-    ),
-    ("Pandas", &["pandas"]),
-    ("NumPy", &["numpy"]),
-    ("Airflow", &["airflow"]),
-    ("Spark", &["spark", "pyspark"]),
-    ("dbt", &["dbt"]),
-    ("MLflow", &["mlflow"]),
-    ("Jest", &["jest"]),
-    ("Vitest", &["vitest"]),
-    ("Playwright", &["playwright"]),
-    ("Cypress", &["cypress"]),
-    ("Pytest", &["pytest"]),
-    ("Tauri", &["tauri"]),
-    ("Electron", &["electron"]),
-    ("React Native", &["react native"]),
-    ("Flutter", &["flutter"]),
-    ("Unity", &["unity"]),
-    ("Figma", &["figma"]),
-    ("Design Systems", &["design system", "design systems"]),
-    ("i18n", &["i18n", "internationalization", "localization"]),
-    ("Microservices", &["microservice", "microservices"]),
-    ("Monorepo", &["monorepo"]),
-    ("Turborepo", &["turborepo"]),
-    ("Nx", &["nx"]),
-    ("Git", &["git"]),
+const SKILL_HEADINGS: &[&str] = &[
+    "skills",
+    "technical skills",
+    "core skills",
+    "core competencies",
+    "competencies",
+    "habilidades",
+    "competencias",
+    "competências",
+    "tecnologias",
+    "stack",
+    "technologies",
+    "tools",
 ];
 
-pub fn detect_skills(raw_text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    for (canonical, aliases) in SKILLS {
-        let hit = std::iter::once(canonical)
-            .chain(aliases.iter())
-            .any(|alias| contains_phrase(raw_text, alias));
-        if hit {
-            out.push((*canonical).to_string());
+const JOB_SKILL_HEADINGS: &[&str] = &[
+    "requirements",
+    "qualifications",
+    "skills",
+    "must have",
+    "nice to have",
+    "what you'll need",
+    "what we're looking for",
+    "about you",
+    "requisitos",
+    "qualificações",
+    "qualificacoes",
+    "habilidades",
+    "competencias",
+    "competências",
+    "necessário",
+    "necessario",
+    "desejável",
+    "desejavel",
+    "o que buscamos",
+];
+
+const SECTION_STOP_HEADINGS: &[&str] = &[
+    "responsibilities",
+    "benefits",
+    "about us",
+    "about the role",
+    "experience",
+    "education",
+    "projects",
+    "languages",
+    "certifications",
+    "summary",
+    "responsabilidades",
+    "benefícios",
+    "beneficios",
+    "sobre",
+    "experiência",
+    "experiencia",
+    "educação",
+    "educacao",
+    "projetos",
+    "idiomas",
+    "certificações",
+    "certificacoes",
+    "resumo",
+];
+
+fn heading_key(line: &str) -> Option<String> {
+    let mut value = line.trim().trim_start_matches(['#', '*', '-']).trim();
+    if value.len() > 60 {
+        return None;
+    }
+    value = value.trim_end_matches([':', '.']).trim();
+    let key = value
+        .to_lowercase()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    (!key.is_empty()).then_some(key)
+}
+
+fn is_heading(key: &str, headings: &[&str]) -> bool {
+    headings
+        .iter()
+        .any(|heading| key == *heading || key.starts_with(&format!("{heading} ")))
+}
+
+fn split_items(line: &str) -> Vec<String> {
+    let cleaned = line
+        .trim()
+        .trim_start_matches(['-', '*', '•', '·', '▪', '◦']);
+    let cleaned = cleaned
+        .trim_start_matches(|c: char| c.is_ascii_digit())
+        .trim_start_matches(['.', ')', ':'])
+        .trim();
+    cleaned
+        .split([';', '|', ',', '/'])
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+fn clean_item(value: &str) -> Option<String> {
+    let mut item = value.trim().to_string();
+    if let Some(open) = item.find('(') {
+        item = item[..open].trim().to_string();
+    }
+    if let Ok(re) = Regex::new(
+        r"(?i)^\d+\+?\s*(?:years?|anos)(?:\s+of)?(?:\s+experience)?(?:\s+(?:with|in|com|em))?\s+",
+    ) {
+        item = re.replace(&item, "").to_string();
+    }
+    let lower = item.to_lowercase();
+    for prefix in [
+        "experience with ",
+        "experience in ",
+        "knowledge of ",
+        "proficiency in ",
+        "proficient in ",
+        "familiarity with ",
+        "ability to ",
+        "hands-on ",
+        "strong ",
+        "solid ",
+        "experiência com ",
+        "experiencia com ",
+        "conhecimento em ",
+        "proficiência em ",
+        "proficiencia em ",
+        "habilidade em ",
+    ] {
+        if lower.starts_with(prefix) {
+            item = item[prefix.len()..].trim().to_string();
+            break;
+        }
+    }
+    item = item
+        .trim_matches(['.', ',', ';', ':', '-', '–', '—', '*'])
+        .trim()
+        .to_string();
+    let words = item.split_whitespace().count();
+    if item.len() < 2 || item.len() > 48 || words == 0 || words > 5 {
+        return None;
+    }
+    let lower = item.to_lowercase();
+    if matches!(
+        lower.as_str(),
+        "experience"
+            | "knowledge"
+            | "skills"
+            | "ability"
+            | "team"
+            | "work"
+            | "years"
+            | "etc"
+            | "plus"
+            | "others"
+            | "requirements"
+            | "qualifications"
+    ) {
+        return None;
+    }
+    Some(item)
+}
+
+fn push_unique(out: &mut Vec<String>, value: String) {
+    let key = value.to_lowercase();
+    if out.iter().any(|item| item.to_lowercase() == key) {
+        return;
+    }
+    out.push(value);
+}
+
+fn skills_from_section(text: &str, headings: &[&str], limit: usize) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut in_section = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Some(key) = heading_key(trimmed) else {
+            continue;
+        };
+        if !in_section {
+            if is_heading(&key, headings) {
+                in_section = true;
+                if let Some((_, rest)) = trimmed.split_once(':') {
+                    for item in split_items(rest) {
+                        if let Some(item) = clean_item(&item) {
+                            push_unique(&mut out, item);
+                        }
+                    }
+                }
+            }
+            continue;
+        }
+        if is_heading(&key, SECTION_STOP_HEADINGS) {
+            break;
+        }
+        for item in split_items(trimmed) {
+            if let Some(item) = clean_item(&item) {
+                push_unique(&mut out, item);
+                if out.len() >= limit {
+                    return out;
+                }
+            }
         }
     }
     out
 }
 
-pub fn canonical_skills() -> Vec<&'static str> {
-    SKILLS.iter().map(|(name, _)| *name).collect()
+/// Skills are read from the CV's own skills section; there is no catalog.
+pub fn detect_skills(raw_text: &str) -> Vec<String> {
+    skills_from_section(raw_text, SKILL_HEADINGS, 60)
 }
 
-/// One Aho-Corasick automaton for the whole catalog: scanning a posting is a
-/// single pass instead of ~150 `contains_phrase` calls.
-struct RoleScanner {
-    acc: AhoCorasick,
-    /// Pattern index -> index in `SKILLS`.
-    canonical: Vec<usize>,
-    names: Vec<&'static str>,
-    /// Terms made only of word characters need boundary checks; punctuation
-    /// terms ("C++", "C#") match as plain substrings, like `text::contains_phrase`.
-    whole_word: Vec<bool>,
-}
-
-fn build_scanner(with_aliases: bool) -> RoleScanner {
-    let names: Vec<&'static str> = SKILLS.iter().map(|(name, _)| *name).collect();
-    let mut patterns: Vec<String> = Vec::new();
-    let mut canonical: Vec<usize> = Vec::new();
-
-    for (index, (name, aliases)) in SKILLS.iter().enumerate() {
-        patterns.push(name.to_lowercase());
-        canonical.push(index);
-        if with_aliases {
-            for alias in aliases.iter() {
-                patterns.push(alias.to_lowercase());
-                canonical.push(index);
-            }
-        }
-    }
-
-    let whole_word = patterns
-        .iter()
-        .map(|pattern| {
-            pattern
-                .chars()
-                .all(|c| c.is_alphanumeric() || c == ' ' || c == '-' || c == '_')
-        })
-        .collect();
-    let acc = AhoCorasick::new(&patterns).expect("skill scanner");
-
-    RoleScanner {
-        acc,
-        canonical,
-        names,
-        whole_word,
-    }
-}
-
-fn role_scanner(with_aliases: bool) -> &'static RoleScanner {
-    static CANONICAL: OnceLock<RoleScanner> = OnceLock::new();
-    static ALIASED: OnceLock<RoleScanner> = OnceLock::new();
-    if with_aliases {
-        ALIASED.get_or_init(|| build_scanner(true))
-    } else {
-        CANONICAL.get_or_init(|| build_scanner(false))
-    }
-}
-
-fn is_boundary(char: Option<char>) -> bool {
-    char.map(|c| !(c.is_alphanumeric() || c == '_'))
-        .unwrap_or(true)
-}
-
-fn scan_skills(scanner: &RoleScanner, text: &str) -> Vec<String> {
-    let lower = text.to_lowercase();
-    let mut hits = vec![false; scanner.names.len()];
-
-    for m in scanner.acc.find_overlapping_iter(&lower) {
-        let pattern = m.pattern().as_usize();
-        if scanner.whole_word[pattern] {
-            let before = lower[..m.start()].chars().next_back();
-            let after = lower[m.end()..].chars().next();
-            if !is_boundary(before) || !is_boundary(after) {
-                continue;
-            }
-        }
-        hits[scanner.canonical[pattern]] = true;
-    }
-
-    scanner
-        .names
-        .iter()
-        .zip(hits)
-        .filter(|(_, hit)| *hit)
-        .map(|(name, _)| (*name).to_string())
-        .collect()
-}
-
-/// Catalog skills mentioned by a posting, in catalog order. Case-insensitive
-/// and boundary aware, so "algorithms"/"governance" never read as "Go".
-/// Canonical names only — use `role_skills_aliased` for titles, where aliases
-/// like "Node" or "ReactJS" are unambiguous.
-pub fn role_skills(text: &str) -> Vec<String> {
-    scan_skills(role_scanner(false), text)
-}
-
-/// Same scan, but also matching the catalog aliases. Used on job titles.
-pub fn role_skills_aliased(text: &str) -> Vec<String> {
-    scan_skills(role_scanner(true), text)
+/// Skills the posting asks for, read from its requirements/qualifications
+/// section. Used to show gaps against the CV.
+pub fn job_skills(description: &str) -> Vec<String> {
+    skills_from_section(description, JOB_SKILL_HEADINGS, 40)
 }
 
 fn detect_seniority(text: &str) -> Option<String> {
@@ -482,43 +408,40 @@ mod tests {
     }
 
     #[test]
-    fn role_skills_need_word_boundaries() {
-        let hits = role_skills("algorithms, governance and trustworthy systems");
-        assert!(!has(&hits, "Go"), "{hits:?}");
-        assert!(!has(&hits, "Rust"), "{hits:?}");
+    fn cv_skills_come_from_the_skills_section() {
+        let cv = "Jane Doe\nSKILLS\nSales, Negotiation, CRM, Pipeline management\nEXPERIENCE\nAccount Executive at Acme";
+        let hits = detect_skills(cv);
+        assert!(has(&hits, "Sales"), "{hits:?}");
+        assert!(has(&hits, "Negotiation"), "{hits:?}");
+        assert!(has(&hits, "CRM"), "{hits:?}");
+        assert!(has(&hits, "Pipeline management"), "{hits:?}");
+        assert!(!has(&hits, "EXPERIENCE"), "{hits:?}");
     }
 
     #[test]
-    fn role_skills_do_not_split_longer_names() {
-        let hits = role_skills("We write JavaScript every day");
-        assert!(has(&hits, "JavaScript"), "{hits:?}");
-        assert!(!has(&hits, "Java"), "{hits:?}");
-
-        let sql = role_skills("MySQL and PostgreSQL");
-        assert!(!has(&sql, "SQL"), "{sql:?}");
-        assert!(has(&sql, "MySQL") && has(&sql, "PostgreSQL"), "{sql:?}");
+    fn cv_skills_do_not_use_a_fixed_catalog() {
+        let cv = "Jane Doe\nSKILLS\nRust, TypeScript, Docker\nEXPERIENCE\nEngineer";
+        let hits = detect_skills(cv);
+        assert_eq!(hits, vec!["Rust", "TypeScript", "Docker"]);
+        assert!(!has(&hits, "Python"), "{hits:?}");
     }
 
     #[test]
-    fn role_skills_match_punctuation_terms() {
-        let hits = role_skills("C++ services with C# on .NET");
-        assert!(has(&hits, "C++"), "{hits:?}");
-        assert!(has(&hits, "C#"), "{hits:?}");
+    fn job_skills_read_the_requirements_section() {
+        let job = "About the role\nBuild things.\nRequirements\n- 3+ years of experience with Python\n- Knowledge of SQL and AWS\n- Strong communication skills\nResponsibilities\nShip code";
+        let hits = job_skills(job);
+        assert!(has(&hits, "Python"), "{hits:?}");
+        assert!(has(&hits, "SQL and AWS"), "{hits:?}");
+        assert!(has(&hits, "communication skills"), "{hits:?}");
+        assert!(!has(&hits, "Responsibilities"), "{hits:?}");
     }
 
     #[test]
-    fn role_skills_use_canonical_names_only() {
-        let hits = role_skills("golang microservices on k8s");
-        assert!(!has(&hits, "Go"), "{hits:?}");
-        assert!(!has(&hits, "Kubernetes"), "{hits:?}");
-    }
-
-    #[test]
-    fn role_skills_find_known_stack() {
-        let hits = role_skills("Senior role: TypeScript, React, PostgreSQL and Docker");
-        for skill in ["TypeScript", "React", "PostgreSQL", "Docker"] {
-            assert!(has(&hits, skill), "missing {skill} in {hits:?}");
-        }
-        assert!(!has(&hits, "Rust"), "{hits:?}");
+    fn job_skills_work_for_sales_roles() {
+        let job = "What we're looking for\n- B2B sales experience\n- CRM and pipeline management\n- Negotiation skills\nBenefits\nHealth plan";
+        let hits = job_skills(job);
+        assert!(has(&hits, "B2B sales experience"), "{hits:?}");
+        assert!(has(&hits, "CRM and pipeline management"), "{hits:?}");
+        assert!(has(&hits, "Negotiation skills"), "{hits:?}");
     }
 }

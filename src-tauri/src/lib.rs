@@ -237,7 +237,7 @@ pub fn run() {
             commands::get_settings,
             commands::update_settings,
             commands::get_profile,
-            commands::get_skill_catalog,
+            commands::clear_profile,
             commands::import_cv,
             commands::set_cv_text,
             commands::update_profile,

@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, nextTick, reactive, ref, watch } from 'vue';
 
 import SettingsSection from '../components/SettingsSection.vue';
 import BarcodeMark from '../components/BarcodeMark.vue';
@@ -24,9 +24,13 @@ async function handleClearJobs() {
 const draft = reactive<Settings>({
   sources: {
     ashby: [],
+    ashby_enabled: true,
     greenhouse: [],
+    greenhouse_enabled: true,
     lever: [],
+    lever_enabled: true,
     workable: [],
+    workable_enabled: true,
     wellfound: true,
     gupy: true,
     remoteok: true,
@@ -77,6 +81,11 @@ const draft = reactive<Settings>({
 
 const addInput = ref<Record<string, string>>({});
 const saving = ref(false);
+const autosave = ref<'idle' | 'saving' | 'saved'>('idle');
+const hydrated = ref(false);
+let hydrating = false;
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let editVersion = 0;
 const companyInput = ref('');
 const findingBoard = ref(false);
 const serpapiKey = ref('');
@@ -160,6 +169,7 @@ function snapshot(): Settings {
 }
 
 function reset() {
+  hydrating = true;
   const source = snapshot();
   Object.assign(draft, source);
   draft.sources = {
@@ -192,9 +202,22 @@ function reset() {
   draft.notifications = { ...source.notifications };
   draft.system = { ...source.system };
   addInput.value = {};
+  autosave.value = 'idle';
+  void nextTick(() => {
+    hydrating = false;
+  });
 }
 
-watch(() => state.settings, reset, { immediate: true, deep: true });
+watch(
+  () => state.settings,
+  (value) => {
+    if (!hydrated.value && value) {
+      reset();
+      hydrated.value = true;
+    }
+  },
+  { immediate: true }
+);
 
 const minScore = computed(() => draft.filters.min_score);
 
@@ -245,14 +268,41 @@ function removeItem(list: string[], item: string) {
   if (index >= 0) list.splice(index, 1);
 }
 
-async function save() {
-  saving.value = true;
-  try {
-    await saveSettings(JSON.parse(JSON.stringify(draft)) as Settings);
-  } finally {
-    saving.value = false;
+async function flushSave() {
+  if (!hydrated.value) return;
+  if (saving.value) {
+    scheduleSave();
+    return;
   }
+  const version = editVersion;
+  const snapshot = JSON.parse(JSON.stringify(draft)) as Settings;
+  saving.value = true;
+  autosave.value = 'saving';
+  await saveSettings(snapshot, { silent: true });
+  saving.value = false;
+  autosave.value = 'saved';
+  if (editVersion !== version) scheduleSave();
 }
+
+function scheduleSave() {
+  if (!hydrated.value || hydrating) return;
+  if (saveTimer) clearTimeout(saveTimer);
+  autosave.value = 'idle';
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    void flushSave();
+  }, 800);
+}
+
+watch(
+  draft,
+  () => {
+    if (!hydrated.value || hydrating) return;
+    editVersion += 1;
+    scheduleSave();
+  },
+  { deep: true }
+);
 </script>
 
 <template>
@@ -261,14 +311,18 @@ async function save() {
       <div>
         <div class="dk-eyebrow">MACHINE CONFIG // LOCAL</div>
         <h1 class="dk-h1">SETTINGS</h1>
-        <p class="dk-sub">STORED IN SQLITE · APPLIES TO THE NEXT CYCLE</p>
+        <p class="dk-sub">STORED IN SQLITE · AUTO-SAVED</p>
         <BarcodeMark seed="view:settings" testid="barcode" tone="text-white/15" class="mt-3" />
       </div>
-      <div class="flex shrink-0 gap-2 pb-1.5">
+      <div class="flex shrink-0 items-center gap-3 pb-1.5">
+        <span
+          class="font-mono text-[9.5px] uppercase tracking-[0.12em]"
+          :class="autosave === 'saving' ? 'text-blue' : autosave === 'saved' ? 'text-lime' : 'text-dim'"
+          data-testid="settings-autosave"
+        >
+          {{ autosave === 'saving' ? 'SAVING…' : autosave === 'saved' ? 'SAVED' : 'AUTO-SAVE' }}
+        </span>
         <button type="button" class="dk-btn" data-testid="settings-reset" @click="reset">RESET</button>
-        <button type="button" class="dk-btn dk-btn-primary" data-testid="settings-save" :disabled="saving" @click="save">
-          {{ saving ? 'SAVING…' : 'SAVE' }}
-        </button>
       </div>
     </div>
 
@@ -282,7 +336,7 @@ async function save() {
         <div>
           <b class="block text-[13px] font-medium">Search terms</b>
           <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
-            >ONE LIST · TRANSLATED PER SOURCE (SEARCH, GUPY, WELLFOUND, REMOTEOK)</small
+            >ONE LIST · TRANSLATED PER SOURCE · ALSO FILTERS EVERY SOURCE</small
           >
         </div>
         <div class="flex flex-wrap items-center gap-1.5">
@@ -470,6 +524,18 @@ async function save() {
           <b class="block text-[13px] font-medium">Ashby slugs</b>
           <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">jobs.ashbyhq.com/&lt;slug&gt;</small>
         </div>
+        <div class="flex items-center justify-between gap-4">
+          <small class="font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">ENABLED</small>
+          <button
+            type="button"
+            class="dk-toggle"
+            :class="{ on: draft.sources.ashby_enabled }"
+            :aria-pressed="draft.sources.ashby_enabled"
+            aria-label="Ashby enabled"
+            data-testid="ashby-toggle"
+            @click="draft.sources.ashby_enabled = !draft.sources.ashby_enabled"
+          ></button>
+        </div>
         <div class="flex flex-wrap items-center gap-1.5">
           <button
             v-for="slug in draft.sources.ashby"
@@ -495,6 +561,18 @@ async function save() {
         <div>
           <b class="block text-[13px] font-medium">Greenhouse tokens</b>
           <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">boards.greenhouse.io/&lt;token&gt;</small>
+        </div>
+        <div class="flex items-center justify-between gap-4">
+          <small class="font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">ENABLED</small>
+          <button
+            type="button"
+            class="dk-toggle"
+            :class="{ on: draft.sources.greenhouse_enabled }"
+            :aria-pressed="draft.sources.greenhouse_enabled"
+            aria-label="Greenhouse enabled"
+            data-testid="greenhouse-toggle"
+            @click="draft.sources.greenhouse_enabled = !draft.sources.greenhouse_enabled"
+          ></button>
         </div>
         <div class="flex flex-wrap items-center gap-1.5">
           <button
@@ -522,6 +600,18 @@ async function save() {
           <b class="block text-[13px] font-medium">Lever slugs</b>
           <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">jobs.lever.co/&lt;slug&gt;</small>
         </div>
+        <div class="flex items-center justify-between gap-4">
+          <small class="font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">ENABLED</small>
+          <button
+            type="button"
+            class="dk-toggle"
+            :class="{ on: draft.sources.lever_enabled }"
+            :aria-pressed="draft.sources.lever_enabled"
+            aria-label="Lever enabled"
+            data-testid="lever-toggle"
+            @click="draft.sources.lever_enabled = !draft.sources.lever_enabled"
+          ></button>
+        </div>
         <div class="flex flex-wrap items-center gap-1.5">
           <button
             v-for="slug in draft.sources.lever"
@@ -547,6 +637,18 @@ async function save() {
         <div>
           <b class="block text-[13px] font-medium">Workable accounts</b>
           <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">apply.workable.com/&lt;account&gt;</small>
+        </div>
+        <div class="flex items-center justify-between gap-4">
+          <small class="font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">ENABLED</small>
+          <button
+            type="button"
+            class="dk-toggle"
+            :class="{ on: draft.sources.workable_enabled }"
+            :aria-pressed="draft.sources.workable_enabled"
+            aria-label="Workable enabled"
+            data-testid="workable-toggle"
+            @click="draft.sources.workable_enabled = !draft.sources.workable_enabled"
+          ></button>
         </div>
         <div class="flex flex-wrap items-center gap-1.5">
           <button
@@ -767,7 +869,7 @@ async function save() {
     <SettingsSection index="03" title="FILTER RULES" accent="var(--color-amber)" testid="section-filters">
       <template #note>
         <span class="ml-auto hidden font-mono text-[9px] uppercase tracking-[0.06em] text-dim min-[700px]:inline"
-          >PERSISTED · RESCORES EVERY STORED ROLE ON SAVE</span
+          >PERSISTED · RESCORES EVERY STORED ROLE ON CHANGE</span
         >
       </template>
 
@@ -775,7 +877,7 @@ async function save() {
       <div class="col-span-2 flex flex-col gap-1.5 border border-white/8 bg-surface p-4 max-[1100px]:col-span-1">
         <b class="block text-[13px] font-medium">What this does</b>
         <small class="block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">
-          THESE RULES ARE PERSISTED AND RESCORE EVERY STORED ROLE ON SAVE. FAILING ROLES STAY STORED AS
+          THESE RULES ARE PERSISTED AND RESCORE EVERY STORED ROLE ON CHANGE. FAILING ROLES STAY STORED AS
           FILTERED_OUT. THE FILTER BAR ON THE JOBS VIEW ONLY CHANGES WHAT YOU SEE.
         </small>
       </div>
@@ -1318,9 +1420,13 @@ async function save() {
 
     <div class="mt-4 flex items-center justify-between gap-4 border-t border-white/8 py-4 font-mono text-[9.5px] uppercase tracking-[0.14em] text-dim max-[900px]:flex-col max-[900px]:items-start">
       <span class="truncate" :title="state.status?.db_path">DATABASE · {{ state.status?.db_path ?? '—' }}</span>
-      <button type="button" class="dk-btn dk-btn-primary" :disabled="saving" @click="save">
-        {{ saving ? 'SAVING…' : 'SAVE' }}
-      </button>
+      <span
+        class="font-mono text-[9.5px] uppercase tracking-[0.12em]"
+        :class="autosave === 'saving' ? 'text-blue' : autosave === 'saved' ? 'text-lime' : 'text-dim'"
+        data-testid="settings-autosave-footer"
+      >
+        {{ autosave === 'saving' ? 'SAVING…' : autosave === 'saved' ? 'SAVED' : 'AUTO-SAVE' }}
+      </span>
     </div>
     </SettingsSection>
   </section>

@@ -30,7 +30,11 @@ pub fn is_remote(job: &NormalizedJob) -> bool {
 }
 
 /// Every saved rule that rejects the job, in evaluation order.
-pub fn apply_filters(job: &NormalizedJob, filters: &Filters) -> Vec<String> {
+pub fn apply_filters(
+    job: &NormalizedJob,
+    filters: &Filters,
+    search_terms: &[String],
+) -> Vec<String> {
     let mut reasons: Vec<String> = Vec::new();
 
     if filters.remote_only && !is_remote(job) {
@@ -45,6 +49,18 @@ pub fn apply_filters(job: &NormalizedJob, filters: &Filters) -> Vec<String> {
 
     let description = job.description.clone().unwrap_or_default();
     let body = truncate(&description, 20_000);
+
+    if !search_terms.is_empty() {
+        let variants = crate::worker::terms::for_filter(search_terms);
+        if !variants.is_empty()
+            && !variants
+                .iter()
+                .any(|term| contains_phrase(&body, term) || contains_phrase(&job.title, term))
+        {
+            reasons.push("outside search terms".into());
+        }
+    }
+
     for blocked in &filters.keywords_blocked {
         if contains_phrase(&body, blocked) || contains_phrase(&job.title, blocked) {
             reasons.push(format!("blocked keyword: {blocked}"));
@@ -336,186 +352,21 @@ fn detect_family(title: &str) -> Option<Family> {
         .map(|(_, family)| *family)
 }
 
-/// Which job families a CV is a good fit for, inferred from its skills.
+/// Which job families a CV is a good fit for, inferred from its text and skills.
 fn profile_families(profile: &Profile) -> Vec<Family> {
-    const MAP: &[(&[&str], Family)] = &[
-        (
-            &[
-                "Vue",
-                "Nuxt",
-                "React",
-                "Next.js",
-                "Svelte",
-                "Angular",
-                "Tailwind CSS",
-                "Sass",
-                "HTML",
-                "CSS",
-                "Vite",
-                "Redux",
-                "Pinia",
-                "Storybook",
-                "Three.js",
-                "D3.js",
-                "GSAP",
-                "WebGL",
-                "Accessibility",
-            ],
-            Family::Frontend,
-        ),
-        (
-            &[
-                "Rust",
-                "Go",
-                "Java",
-                "Kotlin",
-                "PHP",
-                "Ruby",
-                "Elixir",
-                "Node.js",
-                "Bun",
-                "Deno",
-                "Express",
-                "Fastify",
-                "NestJS",
-                "Hono",
-                "Axum",
-                "Actix",
-                "Tokio",
-                "Django",
-                "Flask",
-                "FastAPI",
-                "Spring Boot",
-                "Laravel",
-                "Rails",
-                "gRPC",
-                "GraphQL",
-                "REST",
-                "WebSockets",
-                "PostgreSQL",
-                "MySQL",
-                "SQLite",
-                "MongoDB",
-                "Redis",
-                "Kafka",
-                "RabbitMQ",
-                "ClickHouse",
-                "Elasticsearch",
-                "Prisma",
-                "SQLx",
-                "Diesel",
-                "Microservices",
-            ],
-            Family::Backend,
-        ),
-        (
-            &[
-                "Solidity",
-                "Vyper",
-                "Ethereum",
-                "EVM",
-                "Foundry",
-                "Hardhat",
-                "ethers.js",
-                "viem",
-                "wagmi",
-                "web3.js",
-                "IPFS",
-                "The Graph",
-                "Chainlink",
-                "DeFi",
-                "NFT",
-                "Layer 2",
-                "Arbitrum",
-                "Optimism",
-                "Polygon",
-                "Solana",
-                "Anchor",
-                "Cosmos",
-                "Substrate",
-                "Bitcoin",
-                "Lightning Network",
-                "Zero-knowledge",
-                "zkSync",
-                "StarkNet",
-                "WalletConnect",
-                "MetaMask",
-                "Smart Contracts",
-                "Account Abstraction",
-            ],
-            Family::Web3,
-        ),
-        (
-            &[
-                "Docker",
-                "Kubernetes",
-                "Terraform",
-                "AWS",
-                "GCP",
-                "Azure",
-                "Cloudflare",
-                "Nginx",
-                "Linux",
-                "CI/CD",
-                "GitHub Actions",
-                "GitLab CI",
-                "Observability",
-                "Prometheus",
-                "Grafana",
-                "OpenTelemetry",
-            ],
-            Family::Devops,
-        ),
-        (
-            &[
-                "PyTorch",
-                "TensorFlow",
-                "LangChain",
-                "OpenAI",
-                "Anthropic",
-                "Hugging Face",
-                "RAG",
-                "Vector Databases",
-                "Pandas",
-                "NumPy",
-                "Airflow",
-                "Spark",
-                "dbt",
-                "MLflow",
-            ],
-            Family::Ai,
-        ),
-        (
-            &["React Native", "Flutter", "Swift", "Dart"],
-            Family::Mobile,
-        ),
-        (&["Figma", "Design Systems"], Family::Design),
-    ];
-
-    let mut families: Vec<Family> = Vec::new();
-    for skill in &profile.skills {
-        for (names, family) in MAP {
-            if names.iter().any(|n| n.eq_ignore_ascii_case(skill)) && !families.contains(family) {
-                families.push(*family);
-            }
-        }
-    }
-    if families.is_empty() && !profile.skills.is_empty() {
-        families.push(Family::Engineering);
-    }
-    families
+    let mut text = profile.raw_text.clone();
+    text.push(' ');
+    text.push_str(&profile.skills.join(" "));
+    FAMILY_KEYWORDS
+        .iter()
+        .filter(|(needles, _)| needles.iter().any(|needle| contains_phrase(&text, needle)))
+        .map(|(_, family)| *family)
+        .collect()
 }
 
 fn role_score(profile: &Profile, job: &NormalizedJob) -> (f32, Option<Family>) {
     let Some(family) = detect_family(&job.title) else {
-        return (
-            if profile_families(profile).iter().any(|f| f.is_tech()) {
-                1.0
-            } else {
-                0.5
-            },
-            None,
-        );
+        return (0.6, None);
     };
     let families = profile_families(profile);
     let has_tech = families.iter().any(|f| f.is_tech());
@@ -527,21 +378,18 @@ fn role_score(profile: &Profile, job: &NormalizedJob) -> (f32, Option<Family>) {
         let generic_engineering = family == Family::Engineering && has_tech;
         if direct || fullstack_bridge || generic_engineering {
             2.5
-        } else if has_tech {
-            1.8
         } else {
-            0.8
+            // Unknown skill family should not tank a tech role for a generic CV.
+            1.8
         }
     } else if families.contains(&family) {
         2.5
     } else {
-        0.0
+        0.5
     };
 
     (score, Some(family))
 }
-
-// --------------------------------------------------------------- senioridade
 
 fn seniority_rank(label: &str) -> Option<i32> {
     let lower = label.to_lowercase();
@@ -663,114 +511,69 @@ pub fn score_job(
         return out;
     };
 
+    let cv_skills = usable_skills(profile);
     let description = truncate(job.description.as_deref().unwrap_or_default(), 30_000);
-    let haystack = format!(
-        "{} {} {}",
-        job.title,
-        job.location.clone().unwrap_or_default(),
-        description
-    );
+    let lower_title = job.title.to_lowercase();
+    let lower_body = description.to_lowercase();
+    let lower_all = format!("{lower_title} {lower_body}");
 
-    let skills = usable_skills(profile);
-    let lower_haystack = haystack.to_lowercase();
     let mut matched: Vec<String> = Vec::new();
-    let mut missing: Vec<String> = Vec::new();
-    for skill in &skills {
-        if contains_phrase_in(&lower_haystack, skill) {
+    let mut other: Vec<String> = Vec::new();
+    for skill in &cv_skills {
+        if contains_phrase_in(&lower_all, skill) {
             matched.push(skill.clone());
         } else {
-            missing.push(skill.clone());
+            other.push(skill.clone());
         }
     }
-
-    let owned: HashSet<String> = profile
-        .skills
+    let title_matched = cv_skills
         .iter()
-        .map(|skill| skill.trim().to_lowercase())
-        .filter(|skill| !skill.is_empty())
-        .collect();
-
-    // Skills the posting asks for: catalog terms found in title/description
-    // plus any profile skill that showed up (keeps custom skills visible).
-    // Titles also match catalog aliases ("Node" -> Node.js).
-    let title_skills = crate::profile::role_skills_aliased(&job.title);
-    let mut role_skills = crate::profile::role_skills(&format!("{} {}", job.title, description));
-    for skill in title_skills.iter().chain(matched.iter()) {
-        if !role_skills
-            .iter()
-            .any(|known| known.eq_ignore_ascii_case(skill))
-        {
-            role_skills.push(skill.clone());
-        }
-    }
-    role_skills.sort();
-    role_skills.dedup();
-    role_skills.truncate(40);
-
-    let title_set: HashSet<String> = title_skills
-        .iter()
-        .map(|skill| skill.to_lowercase())
-        .collect();
-    let body_skills: Vec<&String> = role_skills
-        .iter()
-        .filter(|skill| !title_set.contains(&skill.to_lowercase()))
-        .collect();
-
-    let title_matched = title_skills
-        .iter()
-        .filter(|skill| owned.contains(&skill.to_lowercase()))
+        .filter(|skill| contains_phrase_in(&lower_title, skill))
         .count();
-    let body_matched = body_skills
-        .iter()
-        .filter(|skill| owned.contains(&skill.to_lowercase()))
-        .count();
-    let title_cov = if title_skills.is_empty() {
-        0.0
-    } else {
-        title_matched as f32 / title_skills.len() as f32
-    };
-    // Laplace smoothing: 1/1 is not 100% and "no stack recognized" lands at 50%.
-    let body_cov = (body_matched as f32 + 1.0) / (body_skills.len() as f32 + 2.0);
-    let mut stack = if title_skills.is_empty() {
-        body_cov.min(0.85)
-    } else {
-        0.6 * title_cov + 0.4 * body_cov
-    };
+    let cv_total = cv_skills.len().max(1);
+    let coverage = matched.len() as f32 / cv_total as f32;
+    let title_bonus = if title_matched > 0 { 1.0 } else { 0.0 };
+    let mut stack = coverage * (0.85 + 0.15 * title_bonus);
 
     // Deal-breakers: an avoided stack that the CV does not have sinks the score.
     if !scoring.avoid_stacks.is_empty() {
-        let avoided: HashSet<String> = scoring
+        let owned: HashSet<String> = cv_skills
+            .iter()
+            .map(|skill| skill.trim().to_lowercase())
+            .collect();
+        let avoided: Vec<String> = scoring
             .avoid_stacks
             .iter()
             .map(|skill| skill.trim().to_lowercase())
             .filter(|skill| !skill.is_empty())
             .collect();
-        let is_gap = |skill: &String| {
-            avoided.contains(&skill.to_lowercase()) && !owned.contains(&skill.to_lowercase())
-        };
-        if title_skills.iter().any(is_gap) {
-            stack = 0.0;
-        } else if role_skills.iter().any(is_gap) {
-            stack *= 0.7;
+        let owns = avoided.iter().any(|skill| owned.contains(skill));
+        if !owns {
+            if avoided
+                .iter()
+                .any(|skill| contains_phrase(&job.title, skill))
+            {
+                stack = 0.0;
+            } else if avoided
+                .iter()
+                .any(|skill| contains_phrase(&description, skill))
+            {
+                stack *= 0.7;
+            }
         }
     }
 
-    let mut role_matched: Vec<String> = Vec::new();
-    let mut gap_skills: Vec<String> = Vec::new();
-    for skill in &role_skills {
-        if owned.contains(&skill.to_lowercase()) {
-            role_matched.push(skill.clone());
-        } else {
-            gap_skills.push(skill.clone());
-        }
-    }
-    out.coverage = if role_skills.is_empty() {
-        0.0
-    } else {
-        role_matched.len() as f32 / role_skills.len() as f32
-    };
+    let role_skills = crate::profile::job_skills(&description);
+    let gap_skills: Vec<String> = role_skills
+        .iter()
+        .filter(|skill| !contains_phrase(&profile.raw_text, skill))
+        .cloned()
+        .collect();
+    out.coverage = coverage;
     out.gap_skills = gap_skills;
     out.role_skills = role_skills;
+    out.matched_skills = matched.clone();
+    out.missing_skills = other.iter().take(15).cloned().collect();
 
     let (role, family) = role_score(profile, job);
     out.title = role;
@@ -810,11 +613,11 @@ pub fn score_job(
     out.total = (10.0 * out.fit * out.stack.powf(curve)).clamp(0.0, 10.0);
     out.total = (out.total * 10.0).round() / 10.0;
 
-    if !role_matched.is_empty() {
+    if !matched.is_empty() {
         out.reasons.push(format!(
-            "{} skills in common: {}",
-            role_matched.len(),
-            role_matched
+            "{} CV skill(s) mentioned: {}",
+            matched.len(),
+            matched
                 .iter()
                 .take(8)
                 .cloned()
@@ -841,9 +644,6 @@ pub fn score_job(
         out.reasons.push("posted recently".into());
     }
 
-    missing.sort();
-    out.matched_skills = matched;
-    out.missing_skills = missing.into_iter().take(15).collect();
     out
 }
 
@@ -881,6 +681,26 @@ mod tests {
     }
 
     #[test]
+    fn search_terms_filter_every_source() {
+        let j = job();
+        let filters = Filters::default();
+        let rejected = apply_filters(&j, &filters, &["sales".into()]);
+        assert!(
+            rejected
+                .iter()
+                .any(|reason| reason == "outside search terms"),
+            "{rejected:?}"
+        );
+        let accepted = apply_filters(&j, &filters, &["vue".into()]);
+        assert!(
+            !accepted
+                .iter()
+                .any(|reason| reason == "outside search terms"),
+            "{accepted:?}"
+        );
+    }
+
+    #[test]
     fn neutral_without_profile() {
         let s = score_job(None, &job(), &Scoring::default());
         assert_eq!(s.total, 5.0);
@@ -895,30 +715,31 @@ mod tests {
 
     #[test]
     fn role_skills_report_gaps_and_coverage() {
-        let full = score_job(Some(&profile()), &job(), &Scoring::default());
-        assert!(full.gap_skills.is_empty(), "{:?}", full.gap_skills);
-        assert_eq!(full.coverage, 1.0);
-        assert!(full.role_skills.contains(&"Rust".to_string()));
-
+        let mut filtered = job();
+        filtered.description =
+            Some("Requirements\n- Vue\n- Rust\n- Go\nResponsibilities\nBuild things".into());
         let mut partial = profile();
         partial.skills = vec!["Vue".into(), "TypeScript".into()];
-        let s = score_job(Some(&partial), &job(), &Scoring::default());
+        let s = score_job(Some(&partial), &filtered, &Scoring::default());
+        assert_eq!(s.coverage, 0.5, "{s:?}");
         assert!(
             s.gap_skills.contains(&"Rust".to_string()),
             "{:?}",
             s.gap_skills
         );
-        assert!((0.4..0.6).contains(&s.coverage), "coverage={}", s.coverage);
+        assert!(
+            s.gap_skills.contains(&"Go".to_string()),
+            "{:?}",
+            s.gap_skills
+        );
+        assert!(s.missing_skills.contains(&"TypeScript".to_string()));
     }
 
     #[test]
     fn stack_coverage_drives_the_score() {
         let mut j = job();
         j.title = "Software Engineer".into();
-        j.description = Some(
-            "Rust TypeScript Vue Tauri Docker AWS GCP Azure Kubernetes Terraform Kafka Redis MySQL PostgreSQL MongoDB"
-                .into(),
-        );
+        j.description = Some("Vue. Remote.".into());
         let s = score_job(Some(&profile()), &j, &Scoring::default());
         assert!(
             s.total < 4.0,
@@ -992,6 +813,6 @@ mod tests {
             remote_only: true,
             ..Default::default()
         };
-        assert!(!apply_filters(&j, &filters).is_empty());
+        assert!(!apply_filters(&j, &filters, &[]).is_empty());
     }
 }

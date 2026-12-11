@@ -16,11 +16,33 @@ import type {
 const MINUTE = 60_000;
 const iso = (minutesAgo: number) => new Date(Date.now() - minutesAgo * MINUTE).toISOString();
 
-export const DEMO_CATALOG = [
-  'Rust', 'TypeScript', 'JavaScript', 'Vue', 'Nuxt', 'React', 'Node.js', 'Bun', 'Tauri',
-  'PostgreSQL', 'SQLite', 'Redis', 'Docker', 'AWS', 'Tailwind CSS', 'Playwright',
-  'Solidity', 'Ethereum', 'GraphQL', 'Elixir', 'Go', 'Python',
-];
+function demoSkills(text: string): string[] {
+  const lines = text.split(/\r?\n/);
+  const heading = /^(skills|technical skills|compet[eê]ncias|habilidades|tecnologias|stack|tools)\b/i;
+  const stop = /^(experience|education|projects|languages|summary|experi[eê]ncia|educa[cç][aã]o|projetos|idiomas|resumo)\b/i;
+  const out: string[] = [];
+  let inSection = false;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    if (!inSection) {
+      if (heading.test(trimmed)) inSection = true;
+      continue;
+    }
+    if (stop.test(trimmed)) break;
+    const items = trimmed
+      .replace(/^[-*•·]\s*/, '')
+      .split(/[,;|/]/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+    for (const item of items) {
+      if (item.length < 2 || item.length > 48 || item.split(/\s+/).length > 5) continue;
+      if (!out.some((known) => known.toLowerCase() === item.toLowerCase())) out.push(item);
+    }
+    if (out.length >= 60) break;
+  }
+  return out;
+}
 
 function job(partial: Partial<Job> & Pick<Job, 'id' | 'company' | 'title' | 'score'>): Job {
   return {
@@ -57,9 +79,13 @@ export interface Demo {
 const defaultSettings = (): Settings => ({
   sources: {
     ashby: ['linear', 'ramp'],
+    ashby_enabled: true,
     greenhouse: ['gitlab', 'coinbase'],
+    greenhouse_enabled: true,
     lever: ['supermove', 'bluecoding'],
+    lever_enabled: true,
     workable: ['huggingface'],
+    workable_enabled: true,
     wellfound: true,
     gupy: true,
     remoteok: true,
@@ -417,7 +443,7 @@ export function demoListJobs(demo: Demo, query: JobsQuery): Job[] {
 
 export function demoParseProfile(text: string, filename?: string): Profile {
   const lower = text.toLowerCase();
-  const skills = DEMO_CATALOG.filter((skill) => lower.includes(skill.toLowerCase()));
+  const skills = demoSkills(text);
   const seniority = /principal|staff/.test(lower)
     ? 'staff'
     : /tech lead|team lead|\blead\b/.test(lower)

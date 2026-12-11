@@ -80,16 +80,28 @@ pub async fn update_settings(
     state: State<'_, Arc<AppState>>,
     settings: Settings,
 ) -> AppResult<Settings> {
+    let previous = state.db.get_settings().unwrap_or_default();
+    let jobs_affected = previous.filters != settings.filters
+        || previous.scoring != settings.scoring
+        || previous.search.terms != settings.search.terms;
     state.db.save_settings(&settings)?;
     crate::sync_autostart(&app, settings.system.autostart);
     let profile = state.db.get_profile()?;
-    let changed = rescore_existing(&state.db, profile.as_ref(), &settings)?;
+    let changed = if jobs_affected {
+        rescore_existing(&state.db, profile.as_ref(), &settings)?
+    } else {
+        0
+    };
     worker::log(
         &app,
         &state.db,
         "info",
         "worker",
-        format!("settings saved — {changed} job(s) rescored with the new filters"),
+        if jobs_affected {
+            format!("settings saved — {changed} job(s) rescored with the new rules")
+        } else {
+            "settings saved — no rescore needed".to_string()
+        },
         None,
     );
     let _ = app.emit("jobs-updated", ());
@@ -101,14 +113,6 @@ pub async fn update_settings(
 #[tauri::command]
 pub async fn get_profile(state: State<'_, Arc<AppState>>) -> AppResult<Option<Profile>> {
     state.db.get_profile()
-}
-
-#[tauri::command]
-pub async fn get_skill_catalog() -> AppResult<Vec<String>> {
-    Ok(profile::canonical_skills()
-        .into_iter()
-        .map(|s| s.to_string())
-        .collect())
 }
 
 #[tauri::command]
@@ -190,6 +194,15 @@ pub async fn update_profile(
     mut profile: Profile,
 ) -> AppResult<Profile> {
     profile.updated_at = Some(chrono::Utc::now().to_rfc3339());
+    let previous = state.db.get_profile()?;
+    let affects_score = previous
+        .as_ref()
+        .map(|old| {
+            old.skills != profile.skills
+                || old.seniority != profile.seniority
+                || old.raw_text != profile.raw_text
+        })
+        .unwrap_or(true);
     state.db.save_profile(&profile)?;
     worker::log(
         &app,
@@ -200,8 +213,27 @@ pub async fn update_profile(
         None,
     );
     let _ = app.emit("profile-updated", &profile);
-    rescore_after_profile(&app, &state, &profile)?;
+    if affects_score {
+        rescore_after_profile(&app, &state, &profile)?;
+    }
     Ok(profile)
+}
+
+#[tauri::command]
+pub async fn clear_profile(app: AppHandle, state: State<'_, Arc<AppState>>) -> AppResult<()> {
+    state.db.clear_profile()?;
+    let settings = state.db.get_settings()?;
+    let changed = rescore_existing(&state.db, None, &settings)?;
+    worker::log(
+        &app,
+        &state.db,
+        "info",
+        "profile",
+        format!("resume cleared - {changed} job(s) rescored neutral"),
+        None,
+    );
+    let _ = app.emit("jobs-updated", ());
+    Ok(())
 }
 
 // ----------------------------------------------------------------- worker
@@ -420,7 +452,7 @@ pub(crate) fn rescore_existing(
             collected_from: None,
         };
         let breakdown = score_job(profile, &normalized, &settings.scoring);
-        let mut reasons = apply_filters(&normalized, &settings.filters);
+        let mut reasons = apply_filters(&normalized, &settings.filters, &settings.search.terms);
         if breakdown.total < settings.filters.min_score {
             reasons.push(format!(
                 "score {:.1} below the configured minimum ({:.1})",

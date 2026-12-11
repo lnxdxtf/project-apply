@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, nextTick, reactive, ref, watch } from 'vue';
 
 import {
+  clearProfile,
   importCvFromDialog,
   importCvFromText,
   saveProfile,
@@ -30,21 +31,67 @@ const pasteText = ref('');
 const saving = ref(false);
 const showPaste = ref(false);
 const showRaw = ref(false);
+const clearArmed = ref(false);
+const autosave = ref<'idle' | 'saving' | 'saved'>('idle');
+let clearTimer: ReturnType<typeof setTimeout> | null = null;
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let hydrating = false;
+let editVersion = 0;
+
+function emptyDraft() {
+  Object.assign(draft, {
+    source_filename: null,
+    full_name: null,
+    email: null,
+    phone: null,
+    links: [],
+    skills: [],
+    seniority: null,
+    years_experience: null,
+    languages: [],
+    raw_text: '',
+    updated_at: null,
+  });
+}
+
+async function clearResume() {
+  if (!clearArmed.value) {
+    clearArmed.value = true;
+    if (clearTimer) clearTimeout(clearTimer);
+    clearTimer = setTimeout(() => {
+      clearArmed.value = false;
+    }, 4000);
+    return;
+  }
+  if (clearTimer) clearTimeout(clearTimer);
+  clearArmed.value = false;
+  await clearProfile();
+  emptyDraft();
+}
 
 function syncDraft(source: Profile | null) {
   if (!source) return;
+  hydrating = true;
   Object.assign(draft, source, {
     skills: [...source.skills],
     languages: [...source.languages],
     links: [...source.links],
   });
+  void nextTick(() => {
+    hydrating = false;
+  });
 }
 
-watch(() => state.profile, syncDraft, { immediate: true, deep: true });
+watch(
+  () => state.profile,
+  (value) => {
+    if (saving.value) return;
+    if (value) syncDraft(value);
+  },
+  { immediate: true, deep: true }
+);
 
 const hasProfile = computed(() => !!state.profile);
-const catalog = computed(() => state.catalog);
-const selected = computed(() => new Set(draft.skills.map((s) => s.toLowerCase())));
 
 const filled = computed(() => {
   const checks = [
@@ -55,7 +102,7 @@ const filled = computed(() => {
     Boolean(draft.seniority),
     draft.years_experience !== null,
     draft.languages.length > 0,
-    draft.skills.length >= 5,
+    draft.skills.length >= 1,
   ];
   return checks.filter(Boolean).length;
 });
@@ -80,33 +127,68 @@ const languagesText = computed({
       .filter(Boolean)),
 });
 
-function toggleSkill(skill: string) {
+function removeSkill(skill: string) {
   const index = draft.skills.findIndex((s) => s.toLowerCase() === skill.toLowerCase());
   if (index >= 0) draft.skills.splice(index, 1);
-  else draft.skills.push(skill);
 }
 
 function addSkill() {
   const value = skillInput.value.trim();
   // Ignore empty and one-letter entries (typos like "R" match almost any posting).
   if (value.length < 2) return;
-  if (!selected.value.has(value.toLowerCase())) draft.skills.push(value);
+  if (!draft.skills.some((skill) => skill.toLowerCase() === value.toLowerCase())) {
+    draft.skills.push(value);
+  }
   skillInput.value = '';
 }
 
-async function save() {
-  saving.value = true;
-  try {
-    await saveProfile({
-      ...draft,
-      skills: [...draft.skills],
-      languages: [...draft.languages],
-      links: [...draft.links],
-    });
-  } finally {
-    saving.value = false;
+async function flushProfileSave() {
+  if (!hasProfile.value) return;
+  if (saving.value) {
+    scheduleProfileSave();
+    return;
   }
+  const version = editVersion;
+  const payload: Profile = {
+    ...draft,
+    skills: [...draft.skills],
+    languages: [...draft.languages],
+    links: [...draft.links],
+  };
+  saving.value = true;
+  autosave.value = 'saving';
+  await saveProfile(payload, { silent: true });
+  saving.value = false;
+  autosave.value = 'saved';
+  if (state.profile?.updated_at) {
+    hydrating = true;
+    draft.updated_at = state.profile.updated_at;
+    void nextTick(() => {
+      hydrating = false;
+    });
+  }
+  if (editVersion !== version) scheduleProfileSave();
 }
+
+function scheduleProfileSave() {
+  if (!hasProfile.value || hydrating) return;
+  if (saveTimer) clearTimeout(saveTimer);
+  autosave.value = 'idle';
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    void flushProfileSave();
+  }, 800);
+}
+
+watch(
+  draft,
+  () => {
+    if (!hasProfile.value || hydrating) return;
+    editVersion += 1;
+    scheduleProfileSave();
+  },
+  { deep: true }
+);
 
 async function saveText() {
   const text = pasteText.value.trim();
@@ -246,20 +328,23 @@ async function saveText() {
           <div class="dk-card mt-5">
             <div class="dk-card-h">
               DETECTED SKILLS
-              <span class="dk-chip dk-chip-lime" data-testid="skills-counter">{{ draft.skills.length }} OF {{ catalog.length }}</span>
+              <span class="dk-chip dk-chip-lime" data-testid="skills-counter">{{ draft.skills.length }} SKILLS</span>
             </div>
             <div class="dk-card-b">
-              <div class="flex flex-wrap gap-1.5" data-testid="skills-catalog">
+              <p v-if="!draft.skills.length" class="m-0 font-mono text-[10px] uppercase tracking-[0.06em] text-dim">
+                NO SKILLS FOUND IN THE CV — ADD MANUALLY OR IMPORT A CV WITH A SKILLS SECTION
+              </p>
+              <div v-else class="flex flex-wrap gap-1.5" data-testid="skills-detected">
                 <button
-                  v-for="skill in catalog"
+                  v-for="skill in draft.skills"
                   :key="skill"
                   type="button"
-                  class="dk-chip"
-                  :class="selected.has(skill.toLowerCase()) ? 'dk-chip-lime' : ''"
-                  :aria-pressed="selected.has(skill.toLowerCase())"
-                  @click="toggleSkill(skill)"
+                  class="dk-chip dk-chip-lime"
+                  :data-testid="`skill-remove-${skill.toLowerCase()}`"
+                  :title="`Remove ${skill}`"
+                  @click="removeSkill(skill)"
                 >
-                  {{ skill }}
+                  {{ skill }} ×
                 </button>
               </div>
 
@@ -316,12 +401,19 @@ async function saveText() {
 
         <div class="dk-card mt-5">
           <div class="dk-card-h">ACTIONS</div>
-          <div class="dk-card-b flex flex-wrap gap-2">
-            <button type="button" class="dk-btn dk-btn-primary" data-testid="profile-save" :disabled="!hasProfile || saving" @click="save">
-              {{ saving ? 'SAVING…' : 'SAVE' }}
-            </button>
+          <div class="dk-card-b flex flex-wrap items-center gap-2">
+            <span
+              class="font-mono text-[9.5px] uppercase tracking-[0.12em]"
+              :class="autosave === 'saving' ? 'text-blue' : autosave === 'saved' ? 'text-lime' : 'text-dim'"
+              data-testid="profile-autosave"
+            >
+              {{ autosave === 'saving' ? 'SAVING…' : autosave === 'saved' ? 'SAVED' : 'AUTO-SAVE' }}
+            </span>
             <button type="button" class="dk-btn" data-testid="profile-reimport" :disabled="state.busy" @click="importCvFromDialog">
               RE-IMPORT
+            </button>
+            <button type="button" class="dk-btn dk-btn-danger" data-testid="profile-clear" :disabled="!hasProfile" @click="clearResume">
+              {{ clearArmed ? 'CONFIRM CLEAR' : 'CLEAR RESUME' }}
             </button>
             <button type="button" class="dk-btn dk-btn-danger" :disabled="!hasProfile" @click="syncDraft(state.profile)">
               RESET EDITS

@@ -317,6 +317,12 @@ impl Db {
         Ok(())
     }
 
+    pub fn clear_profile(&self) -> AppResult<()> {
+        let conn = self.lock()?;
+        conn.execute("DELETE FROM profile", [])?;
+        Ok(())
+    }
+
     // -------------------------------------------------------------------- jobs
 
     pub fn upsert_job(&self, job: &Job) -> AppResult<bool> {

@@ -293,6 +293,31 @@ pub fn for_remoteok(terms: &[String]) -> Vec<String> {
     out
 }
 
+/// All text variants used by the global search-terms filter: the typed terms
+/// plus the Portuguese Gupy variants for concepts.
+pub fn for_filter(terms: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    for term in terms {
+        let trimmed = term.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let normalized = normalize(trimmed);
+        if seen.insert(normalized) {
+            out.push(trimmed.to_string());
+        }
+        if let Some(concept) = concept_for(trimmed) {
+            for variant in concept.gupy {
+                if seen.insert(normalize(variant)) {
+                    out.push((*variant).to_string());
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Union used by the one-off migration of the old per-source lists.
 pub fn merge(base: Vec<String>, extra: impl IntoIterator<Item = String>) -> Vec<String> {
     let mut out = base;

@@ -1,7 +1,7 @@
 ﻿<script setup lang="ts">
 import { computed } from 'vue';
 
-import { openJob, scoreBand, setView, state, timeAgo, updateJobStatus } from '../lib/store';
+import { openJob, scoreBand, setView, timeAgo, updateJobStatus } from '../lib/store';
 import type { Job } from '../lib/types';
 import BarcodeMark from './BarcodeMark.vue';
 import MatchBreakdown from './MatchBreakdown.vue';
@@ -68,17 +68,7 @@ const description = computed(() => {
 /** Matched skills when there is a profile; otherwise scan the posting for known stack terms. */
 const stackTags = computed(() => {
   const usable = (skill: string) => skill.trim().length >= 2;
-  const matched = (props.job.match_data?.matched_skills ?? []).filter(usable);
-  if (matched.length) return matched.slice(0, 3);
-
-  const haystack = `${props.job.title} ${props.job.description ?? ''}`.toLowerCase();
-  const found: string[] = [];
-  for (const skill of state.catalog) {
-    if (found.length === 3) break;
-    if (skill.trim().length < 2) continue;
-    if (haystack.includes(skill.toLowerCase())) found.push(skill);
-  }
-  return found;
+  return (props.job.match_data?.matched_skills ?? []).filter(usable).slice(0, 3);
 });
 
 const SKILL_LIMITS = { matched: 12, gaps: 10, other: 8 } as const;
@@ -88,34 +78,26 @@ function clip<T>(items: readonly T[], limit: number) {
 }
 
 const gapSkills = computed(() => props.job.match_data?.gap_skills ?? []);
-const roleTotal = computed(() => props.job.match_data?.role_skills?.length ?? 0);
 
 /**
- * Skills the posting asks for that are on the resume. Derived from the same
- * pair used by the coverage so counts and percentage never disagree (the raw
- * `matched_skills` list drops short CV fragments like "Git").
+ * Skills on the CV that the posting mentions. The gaps are the posting's own
+ * requirements that are missing from the CV.
  */
-const matchedSkills = computed(() => {
-  const data = props.job.match_data;
-  if (!data) return [];
-  if (Array.isArray(data.role_skills) && Array.isArray(data.gap_skills)) {
-    const gaps = new Set(data.gap_skills.map((skill) => skill.toLowerCase()));
-    return data.role_skills.filter((skill) => !gaps.has(skill.toLowerCase()));
-  }
-  return data.matched_skills;
-});
+const matchedSkills = computed(() => props.job.match_data?.matched_skills ?? []);
 const otherSkills = computed(() => props.job.match_data?.missing_skills ?? []);
+const cvTotal = computed(
+  () => matchedSkills.value.length + otherSkills.value.length
+);
 const matchedView = computed(() => clip(matchedSkills.value, SKILL_LIMITS.matched));
 const gapView = computed(() => clip(gapSkills.value, SKILL_LIMITS.gaps));
 const otherView = computed(() => clip(otherSkills.value, SKILL_LIMITS.other));
 
-/** Share of the posting's skills that is on the resume; null when unknown. */
+/** Share of the CV's skills that the posting mentions; null when unknown. */
 const coverage = computed<number | null>(() => {
-  const total = roleTotal.value;
+  const total = cvTotal.value;
   if (!total) return null;
   const stored = props.job.match_data?.coverage;
-  const value =
-    typeof stored === 'number' ? stored : (total - gapSkills.value.length) / total;
+  const value = typeof stored === 'number' ? stored : matchedSkills.value.length / total;
   return Math.min(1, Math.max(0, value));
 });
 
@@ -299,7 +281,7 @@ function restore() {
             class="flex items-center gap-2 font-mono text-[9px] uppercase tracking-[0.06em]"
             :class="isFiltered ? 'text-white/80' : 'text-dim'"
             data-testid="job-coverage"
-            :title="`${matchedSkills.length} of ${roleTotal} skills mentioned in the posting are on your CV`"
+            :title="`${matchedSkills.length} of ${cvTotal} CV skills are mentioned in the posting`"
           >
             <span
               class="hidden h-[3px] w-[40px] min-[1100px]:block"
@@ -319,7 +301,7 @@ function restore() {
               >{{ coveragePct }}%</b
             >
             <span aria-hidden="true">·</span>
-            <span>{{ matchedSkills.length }}/{{ roleTotal }} MATCHED</span>
+            <span>{{ matchedSkills.length }}/{{ cvTotal }} MATCHED</span>
             <span aria-hidden="true">·</span>
             <span>{{ gapSkills.length }} GAPS</span>
           </span>
@@ -441,7 +423,7 @@ function restore() {
               <i :style="{ width: `${coveragePct}%`, background: coverageColor }"></i>
             </span>
             <p class="mt-1 font-mono text-[9px] uppercase tracking-[0.06em] text-dim">
-              {{ matchedSkills.length }} OF {{ roleTotal }} ROLE SKILLS ON YOUR CV
+              {{ matchedSkills.length }} OF {{ cvTotal }} CV SKILLS MENTIONED
             </p>
           </template>
 

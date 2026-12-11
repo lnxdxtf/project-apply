@@ -472,28 +472,36 @@ enum SourceKind {
 fn planned_sources(settings: &crate::settings::Settings) -> Vec<(String, SourceKind)> {
     let mut planned: Vec<(String, SourceKind)> = Vec::new();
 
-    for slug in &settings.sources.ashby {
-        planned.push((format!("ashby:{slug}"), SourceKind::Ashby(slug.clone())));
-    }
-    for token in &settings.sources.greenhouse {
-        planned.push((
-            format!("greenhouse:{token}"),
-            SourceKind::Greenhouse(token.clone()),
-        ));
-    }
-    for slug in &settings.sources.lever {
-        let slug = slug.trim();
-        if !slug.is_empty() {
-            planned.push((format!("lever:{slug}"), SourceKind::Lever(slug.to_string())));
+    if settings.sources.ashby_enabled {
+        for slug in &settings.sources.ashby {
+            planned.push((format!("ashby:{slug}"), SourceKind::Ashby(slug.clone())));
         }
     }
-    for slug in &settings.sources.workable {
-        let slug = slug.trim();
-        if !slug.is_empty() {
+    if settings.sources.greenhouse_enabled {
+        for token in &settings.sources.greenhouse {
             planned.push((
-                format!("workable:{slug}"),
-                SourceKind::Workable(slug.to_string()),
+                format!("greenhouse:{token}"),
+                SourceKind::Greenhouse(token.clone()),
             ));
+        }
+    }
+    if settings.sources.lever_enabled {
+        for slug in &settings.sources.lever {
+            let slug = slug.trim();
+            if !slug.is_empty() {
+                planned.push((format!("lever:{slug}"), SourceKind::Lever(slug.to_string())));
+            }
+        }
+    }
+    if settings.sources.workable_enabled {
+        for slug in &settings.sources.workable {
+            let slug = slug.trim();
+            if !slug.is_empty() {
+                planned.push((
+                    format!("workable:{slug}"),
+                    SourceKind::Workable(slug.to_string()),
+                ));
+            }
         }
     }
     if settings.sources.remoteok {
@@ -1038,7 +1046,7 @@ fn persist_job(
     settings: &crate::settings::Settings,
 ) -> AppResult<PersistOutcome> {
     let breakdown = score_job(profile, &normalized, &settings.scoring);
-    let mut reasons = apply_filters(&normalized, &settings.filters);
+    let mut reasons = apply_filters(&normalized, &settings.filters, &settings.search.terms);
     if breakdown.total < settings.filters.min_score {
         reasons.push(format!(
             "score {:.1} below the configured minimum ({:.1})",
@@ -1145,6 +1153,29 @@ mod tests {
             labels(&settings)
                 .iter()
                 .any(|label| label.starts_with("gupy:"))
+        );
+    }
+
+    #[test]
+    fn ats_switches_disable_their_boards() {
+        let mut settings = crate::settings::Settings::default();
+        settings.sources.ashby_enabled = false;
+        settings.sources.greenhouse_enabled = false;
+        settings.sources.lever_enabled = false;
+        settings.sources.workable_enabled = false;
+        let active = labels(&settings);
+        for prefix in ["ashby:", "greenhouse:", "lever:", "workable:"] {
+            assert!(
+                !active.iter().any(|label| label.starts_with(prefix)),
+                "{prefix} still planned: {active:?}"
+            );
+        }
+
+        settings.sources.ashby_enabled = true;
+        assert!(
+            labels(&settings)
+                .iter()
+                .any(|label| label.starts_with("ashby:"))
         );
     }
 

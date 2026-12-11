@@ -12,7 +12,6 @@ import {
   demoRunCycle,
   demoStats,
   demoWorkerStatus,
-  DEMO_CATALOG,
   persistDemo,
   pushDemoLog,
   restoreDemo,
@@ -46,7 +45,6 @@ export const state = reactive({
   profile: null as Profile | null,
   stats: null as Stats | null,
   status: null as WorkerStatus | null,
-  catalog: [] as string[],
   query: {
     status: 'new',
     min_score: 0,
@@ -371,7 +369,10 @@ export async function importCvFromText(text: string, filename?: string) {
   }
 }
 
-export async function saveSettings(settings: Settings) {
+export async function saveSettings(
+  settings: Settings,
+  options: { silent?: boolean } = {}
+) {
   try {
     if (!IS_TAURI) {
       demo.settings = settings;
@@ -379,31 +380,58 @@ export async function saveSettings(settings: Settings) {
       applyDemoFilters();
       applySettingsDefaults(settings);
       persistDemo(demo);
-      notify('success', 'Settings saved.');
+      if (!options.silent) notify('success', 'Settings saved.');
       await Promise.all([refreshJobs(), refreshStats()]);
       return;
     }
     state.settings = await api.updateSettings(settings);
     applySettingsDefaults(state.settings);
-    notify('success', 'Settings saved.');
+    if (!options.silent) notify('success', 'Settings saved.');
     await Promise.all([refreshJobs(), refreshStats(), refreshStatus()]);
   } catch (err) {
     notify('error', String(err));
   }
 }
 
-export async function saveProfile(profile: Profile) {
+export async function clearProfile() {
+  try {
+    if (!IS_TAURI) {
+      demo.profile = null;
+      state.profile = null;
+      for (const job of demo.jobs) {
+        job.score = 5;
+        job.match_data = null;
+      }
+      applyDemoFilters();
+      persistDemo(demo);
+      notify('success', 'Resume cleared.');
+      await Promise.all([refreshJobs(), refreshStats()]);
+      return;
+    }
+    await api.clearProfile();
+    state.profile = null;
+    notify('success', 'Resume cleared.');
+    await Promise.all([refreshJobs(), refreshStats(), refreshStatus()]);
+  } catch (err) {
+    notify('error', String(err));
+  }
+}
+
+export async function saveProfile(
+  profile: Profile,
+  options: { silent?: boolean } = {}
+) {
   try {
     if (!IS_TAURI) {
       demo.profile = profile;
       state.profile = profile;
       persistDemo(demo);
-      notify('success', 'Profile updated.');
+      if (!options.silent) notify('success', 'Profile updated.');
       await Promise.all([refreshStats(), refreshJobs()]);
       return;
     }
     state.profile = await api.updateProfile(profile);
-    notify('success', 'Profile updated.');
+    if (!options.silent) notify('success', 'Profile updated.');
     await Promise.all([refreshStats(), refreshJobs()]);
   } catch (err) {
     notify('error', String(err));
@@ -574,11 +602,20 @@ export async function testSerpapiKey() {
 function applyDemoFilters() {
   const min = demo.settings.filters.min_score;
   const remoteOnly = demo.settings.filters.remote_only;
+  const terms = demo.settings.search.terms
+    .map((term) => term.trim().toLowerCase())
+    .filter(Boolean);
   for (const job of demo.jobs) {
     if (job.status === 'applied' || job.status === 'dismissed' || job.status === 'shortlisted') continue;
     const reasons: string[] = [];
     if (remoteOnly && job.remote !== true) {
       reasons.push('remote only (on-site or hybrid role)');
+    }
+    if (terms.length) {
+      const haystack = `${job.title} ${job.description ?? ''}`.toLowerCase();
+      if (!terms.some((term) => haystack.includes(term))) {
+        reasons.push('outside search terms');
+      }
     }
     if (job.score < min) {
       reasons.push(`score ${job.score.toFixed(1)} below minimum (${min.toFixed(1)})`);
@@ -606,7 +643,6 @@ function pushLog(entry: LogEntry) {
 
 export async function init() {
   if (!IS_TAURI) {
-    state.catalog = DEMO_CATALOG;
     state.newSinceAt = demo.lastVisitAt;
     // Keep demo statuses consistent with the restored settings (e.g. remote-only default).
     applyDemoFilters();
@@ -624,8 +660,7 @@ export async function init() {
     state.newSinceAt = await api.takeLastVisit();
     await refreshSettings();
     applySettingsDefaults();
-    const [catalog] = await Promise.all([api.getSkillCatalog(), refreshAll(), refreshLogs()]);
-    state.catalog = catalog;
+    await Promise.all([refreshAll(), refreshLogs()]);
   } catch (err) {
     notify('error', String(err));
   } finally {

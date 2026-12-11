@@ -373,31 +373,30 @@ try {
   await Bun.sleep(200);
   await cdp.fill(
     byTestId('paste-input'),
-    'Gabriel Teste\nSenior Software Engineer\nRust, TypeScript, Vue, Tauri, Docker\n6 years of experience\nEnglish'
+    'Gabriel Teste\nSenior Software Engineer\nSKILLS\nRust, TypeScript, Vue, Tauri, Docker\nEXPERIENCE\n6 years of experience\nEnglish'
   );
   await cdp.click(byTestId('save-pasted-text'));
-  await Bun.sleep(800);
+  await Bun.sleep(1000);
 
   check('profile created from pasted text', (await cdp.eval<string>(`document.querySelector('[data-testid="profile-name"]')?.value ?? ''`)) !== '');
   const counter = (await cdp.text(byTestId('skills-counter'))) ?? '';
-  check('skills counter shows N of M', /^\d+ OF \d+$/.test(counter.trim()), counter.trim());
+  check('skills counter shows N skills', /^\d+ SKILLS$/.test(counter.trim()) && counter.trim().startsWith('5'), counter.trim());
 
-  const skillsBefore = await cdp.count('[data-testid="skills-catalog"] .dk-chip-lime');
-  check('detected skills highlighted', skillsBefore > 0, `${skillsBefore} highlighted`);
+  const skillsBefore = await cdp.count('[data-testid="skills-detected"] .dk-chip-lime');
+  check('detected skills come from the CV section', skillsBefore === 5, `${skillsBefore} skills`);
 
   await cdp.fill(byTestId('skill-input'), 'Elixir');
   await cdp.click(byTestId('skill-add'));
   await Bun.sleep(300);
-  const skillsAfter = await cdp.count('[data-testid="skills-catalog"] .dk-chip-lime');
+  const skillsAfter = await cdp.count('[data-testid="skills-detected"] .dk-chip-lime');
   check('skill added without reload', skillsAfter === skillsBefore + 1, `${skillsBefore} -> ${skillsAfter}`);
 
   await cdp.click(byTestId('toggle-raw'));
   await Bun.sleep(300);
   const raw = (await cdp.text(byTestId('raw-text'))) ?? '';
   check('raw text opens with content', raw.includes('Gabriel'), `${raw.length} chars`);
-  await cdp.click(byTestId('profile-save'));
-  await Bun.sleep(500);
-  check('profile save responds', ((await cdp.text(byTestId('toast'))) ?? '').toLowerCase().includes('profile'));
+  await Bun.sleep(1100);
+  check('profile autosaves', ((await cdp.text(byTestId('profile-autosave'))) ?? '').trim() === 'SAVED');
   await cdp.screenshot(`${SHOTS}\\02-profile-1440.png`);
 
   // skills sidebar: matched / gaps / other, now that a resume exists
@@ -511,9 +510,11 @@ try {
   );
   await cdp.click(byTestId('filter-all'));
   await Bun.sleep(300);
+  const pmCoverage = ((await cdp.text('[data-testid="job-row-demo-remoteok-pm"] [data-testid="job-coverage"]')) ?? '').trim();
   check(
-    'coverage hides without known skills',
-    (await cdp.count('[data-testid="job-row-demo-remoteok-pm"] [data-testid="job-coverage"]')) === 0
+    'coverage shows 0% when no CV skill is mentioned',
+    pmCoverage.includes('0%'),
+    pmCoverage
   );
   const viewCard = ((await cdp.text(byTestId('stat-in-view'))) ?? '').toUpperCase();
   check(
@@ -525,6 +526,32 @@ try {
   check('list ends with a marker', listEnd.includes('END OF LIST'), listEnd.replace(/\s+/g, ' ').trim());
   check('progress bar hides when everything is loaded', (await cdp.count(byTestId('load-progress'))) === 0);
   await cdp.screenshot(`${SHOTS}\\02b-skills-sidebar.png`);
+
+  // clear the resume: profile goes blank and the app keeps searching without it
+  await cdp.click(byTestId('nav-profile'));
+  await cdp.waitForSelector(byTestId('view-profile'));
+  await cdp.click(byTestId('profile-clear'));
+  await Bun.sleep(150);
+  await cdp.click(byTestId('profile-clear'));
+  await Bun.sleep(1200);
+  const clearName = (await cdp.eval<string>(`document.querySelector('[data-testid="profile-name"]')?.value ?? ''`)) ?? '';
+  const clearSkills =
+    (await cdp.count(byTestId('skills-counter'))) === 1
+      ? ((await cdp.text(byTestId('skills-counter'))) ?? '').trim()
+      : '0 SKILLS';
+  check(
+    'resume clears to an empty profile',
+    clearName === '' && clearSkills === '0 SKILLS',
+    `name="${clearName}" skills="${clearSkills}"`
+  );
+  await cdp.click(byTestId('nav-jobs'));
+  await Bun.sleep(700);
+  const neutralScore = (await cdp.text('[data-testid^="job-row-"] [data-testid="job-score"]'))?.trim();
+  check(
+    'jobs keep working without a resume',
+    (await cdp.count(byTestId('no-profile-banner'))) === 1 && neutralScore === '5.0',
+    `score=${neutralScore}`
+  );
 
   // ------------------------------------------------------------- settings
   await cdp.click(byTestId('nav-settings'));
@@ -538,6 +565,17 @@ try {
       (await cdp.count(byTestId('lever-add'))) === 1 &&
       (await cdp.count(byTestId('workable-add'))) === 1 &&
       (await cdp.count(byTestId('company-detect'))) === 1
+  );
+  check(
+    'ats boards have enable switches',
+    (await cdp.count(byTestId('ashby-toggle'))) === 1 &&
+      (await cdp.count(byTestId('greenhouse-toggle'))) === 1 &&
+      (await cdp.count(byTestId('lever-toggle'))) === 1 &&
+      (await cdp.count(byTestId('workable-toggle'))) === 1
+  );
+  check(
+    'search terms note says they filter every source',
+    ((await cdp.text(byTestId('section-sources'))) ?? '').toUpperCase().includes('ALSO FILTERS EVERY SOURCE')
   );
   check('scoring section renders', (await cdp.count(byTestId('section-scoring'))) === 1);
   check('background section renders', (await cdp.count(byTestId('section-background'))) === 1);
@@ -640,9 +678,12 @@ try {
   await Bun.sleep(200);
   check('settings min score meter updates', (await cdp.text(byTestId('settings-min-score')))?.trim() === '6.0');
 
-  await cdp.click(byTestId('settings-save'));
-  await Bun.sleep(800);
-  check('settings save responds', ((await cdp.text(byTestId('toast'))) ?? '').toLowerCase().includes('settings'));
+  await Bun.sleep(1200);
+  check(
+    'settings autosave replaces the save button',
+    (await cdp.count(byTestId('settings-save'))) === 0 &&
+      ((await cdp.text(byTestId('settings-autosave'))) ?? '').trim() === 'SAVED'
+  );
   await cdp.screenshot(`${SHOTS}\\03-settings-1440.png`);
 
   // persistence through reload (demo backend keeps state in localStorage)

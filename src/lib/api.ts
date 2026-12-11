@@ -36,7 +36,7 @@ export const api = {
   updateSettings: (settings: Settings) =>
     call<Settings>('update_settings', { settings }),
   getProfile: () => call<Profile | null>('get_profile'),
-  getSkillCatalog: () => call<string[]>('get_skill_catalog'),
+  clearProfile: () => call<void>('clear_profile'),
   importCv: (path: string) => call<Profile>('import_cv', { path }),
   setCvText: (text: string, filename?: string) =>
     call<Profile>('set_cv_text', { text, filename }),
