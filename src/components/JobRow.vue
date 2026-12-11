@@ -8,6 +8,40 @@ import MatchBreakdown from './MatchBreakdown.vue';
 
 const props = defineProps<{ job: Job }>();
 
+const BOARD_HOSTS: Array<[string, string]> = [
+  ['lever.co', 'lever'],
+  ['greenhouse.io', 'greenhouse'],
+  ['ashbyhq.com', 'ashby'],
+  ['workable.com', 'workable'],
+  ['smartrecruiters.com', 'smartrecruiters'],
+  ['recruitee.com', 'recruitee'],
+  ['teamtailor.com', 'teamtailor'],
+  ['breezy.hr', 'breezy'],
+  ['jobvite.com', 'jobvite'],
+  ['bamboohr.com', 'bamboohr'],
+  ['personio.', 'personio'],
+  ['pinpointhq.com', 'pinpoint'],
+];
+const BOARD_SOURCES = new Set(BOARD_HOSTS.map(([, name]) => name));
+
+/** Direct board jobs already carry the ATS in `source`; web jobs expose it in the URL. */
+const board = computed(() => {
+  const source = props.job.source.toLowerCase();
+  if (source !== 'web') return source;
+  const url = props.job.url.toLowerCase();
+  const match = BOARD_HOSTS.find(([host]) => url.includes(host));
+  return match ? match[1] : 'web';
+});
+
+const showBoard = computed(() => {
+  const company = props.job.company.trim();
+  return (
+    BOARD_SOURCES.has(board.value) &&
+    company.length > 0 &&
+    company.toLowerCase() !== 'unknown'
+  );
+});
+
 const band = computed(() => scoreBand(props.job.score));
 const scoreClass = computed(() => {
   if (props.job.status === 'filtered_out') return 'text-paper';
@@ -19,7 +53,8 @@ const scoreClass = computed(() => {
 });
 
 const meta = computed(() => {
-  const parts: string[] = [props.job.company.toUpperCase()];
+  const parts: string[] = [];
+  if (!showBoard.value) parts.push(props.job.company.toUpperCase());
   if (props.job.location) parts.push(props.job.location.toUpperCase());
   if (props.job.remote) parts.push('REMOTE');
   if (props.job.salary) parts.push(props.job.salary.toUpperCase());
@@ -231,8 +266,13 @@ function restore() {
         <small
           class="mt-[5px] block truncate font-mono text-[10.5px] tracking-[0.03em]"
           :class="isFiltered ? 'text-white/80' : 'text-dim'"
-          >{{ meta }}</small
         >
+          <template v-if="showBoard">
+            <span class="min-[900px]:hidden">{{ job.company.toUpperCase() }}</span>
+            <span v-if="meta" class="min-[900px]:hidden"> · </span>
+          </template>
+          {{ meta }}
+        </small>
 
         <span class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <span v-if="stackTags.length" class="flex flex-wrap gap-1" data-testid="job-stacks">
@@ -278,6 +318,26 @@ function restore() {
       </span>
 
       <span
+        v-if="showBoard"
+        class="flex max-w-[104px] flex-col font-mono text-[10px] uppercase leading-[1.35] tracking-[0.1em] max-[900px]:hidden"
+        data-testid="job-source"
+      >
+        <span
+          class="truncate"
+          :class="isFiltered ? 'text-white/85' : 'text-blue'"
+          data-testid="job-board"
+          >{{ board }}</span
+        >
+        <span
+          class="truncate normal-case text-[9px] tracking-[0.04em]"
+          :class="isFiltered ? 'text-white/75' : 'text-muted'"
+          :title="job.company"
+          data-testid="job-company"
+          >{{ job.company }}</span
+        >
+      </span>
+      <span
+        v-else
         class="font-mono text-[10px] uppercase tracking-[0.1em] max-[900px]:hidden"
         :class="isFiltered ? 'text-white/85' : 'text-blue'"
         data-testid="job-source"

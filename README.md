@@ -247,6 +247,12 @@ mínimo e remote-only abrem com os valores de Settings e voltam a eles após sal
 rejeitadas e restaurados ao sair. Para mudar o que é descartado, use as regras em Settings e
 salve — o app rescoreia e atualiza os cards.
 
+O chip **WEB** agrega todos os boards de empresa (`lever`, `ashby`, `greenhouse`, `workable`) mais
+os jobs descobertos pela busca; os chips individuais continuam filtrando cada board. Nas linhas
+desses boards, a coluna de origem mostra o **ATS em cima e a empresa embaixo** (`LEVER` /
+`AnyCompany`). Jobs `web` têm o ATS derivado do host da URL; quando não é um board conhecido, a
+coluna continua `WEB` em uma linha.
+
 ## Lista e scroll infinito
 
 - 50 vagas por página; um `IntersectionObserver` (600px de antecedência) carrega a próxima

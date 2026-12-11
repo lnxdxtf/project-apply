@@ -408,7 +408,13 @@ async function toggleRemoteOnly() {
           class="dk-chip cursor-pointer uppercase"
           :class="activeSources.includes(source) ? 'dk-chip-lime' : ''"
           :aria-pressed="activeSources.includes(source)"
-          :title="activeSources.includes(source) ? `Remove ${source}` : `Only ${source}`"
+          :title="
+            source === 'web'
+              ? 'All company boards (Lever, Ashby, Greenhouse, Workable) + web discovery'
+              : activeSources.includes(source)
+                ? `Remove ${source}`
+                : `Only ${source}`
+          "
           :data-testid="`source-${source}`"
           @click="toggleSource(source)"
         >

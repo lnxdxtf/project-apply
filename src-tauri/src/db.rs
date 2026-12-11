@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 use chrono::Utc;
+use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter, types::Value};
 
 use crate::error::{AppError, AppResult};
@@ -36,6 +37,18 @@ impl Db {
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        // Word-boundary matching for blocked keywords, mirroring score::apply_filters
+        // (a plain LIKE '%java%' would also hide "JavaScript").
+        conn.create_scalar_function(
+            "contains_phrase",
+            2,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+            |ctx| {
+                let haystack: String = ctx.get(0)?;
+                let needle: String = ctx.get(1)?;
+                Ok(crate::text::contains_phrase(&haystack, &needle))
+            },
+        )?;
         let db = Self {
             conn: Mutex::new(conn),
             path,
@@ -416,25 +429,34 @@ impl Db {
             .filter(|list| !list.is_empty())
         {
             for keyword in blocked {
-                let keyword = keyword.trim().to_lowercase();
+                let keyword = keyword.trim();
                 if keyword.is_empty() {
                     continue;
                 }
                 sql.push_str(
-                    " AND lower(title) NOT LIKE ? AND lower(coalesce(description,'')) NOT LIKE ?",
+                    " AND NOT contains_phrase(title, ?) \
+                     AND NOT contains_phrase(coalesce(description,''), ?)",
                 );
-                let like = format!("%{keyword}%");
-                args.push(Value::Text(like.clone()));
-                args.push(Value::Text(like));
+                args.push(Value::Text(keyword.to_string()));
+                args.push(Value::Text(keyword.to_string()));
             }
         }
 
         if let Some(sources) = query.sources.as_ref().filter(|s| !s.is_empty()) {
-            let placeholders = vec!["?"; sources.len()].join(",");
-            sql.push_str(&format!(" AND source IN ({placeholders})"));
+            // `web` is the discovery pseudo-source: selecting it shows every
+            // company board plus the jobs found through search.
+            let mut clauses = Vec::new();
             for source in sources {
-                args.push(Value::Text(source.clone()));
+                if source.eq_ignore_ascii_case("web") {
+                    clauses.push(
+                        "source IN ('web','lever','ashby','greenhouse','workable')".to_string(),
+                    );
+                } else {
+                    clauses.push("source = ?".to_string());
+                    args.push(Value::Text(source.clone()));
+                }
             }
+            sql.push_str(&format!(" AND ({})", clauses.join(" OR ")));
         }
 
         if query.remote_only == Some(true) {
@@ -1052,6 +1074,70 @@ mod tests {
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0].id, "ok");
         assert_eq!(db.count_jobs(&JobsQuery::default()).unwrap(), 2);
+
+        drop(db);
+        cleanup(&path);
+    }
+
+    #[test]
+    fn blocked_keywords_respect_word_boundaries() {
+        let (db, path) = temp_db("blocked-boundary");
+        let mut java = sample_job("java", 5.0, true);
+        java.title = "Java Engineer".into();
+        java.description = Some("Spring and Kafka".into());
+        db.upsert_job(&java).unwrap();
+
+        let mut js = sample_job("js", 5.0, true);
+        js.title = "JavaScript Engineer".into();
+        js.description = Some("Node and TypeScript".into());
+        db.upsert_job(&js).unwrap();
+
+        let jobs = db
+            .list_jobs(&JobsQuery {
+                blocked_keywords: Some(vec!["Java".into()]),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].id, "js", "JavaScript is not Java");
+
+        drop(db);
+        cleanup(&path);
+    }
+
+    #[test]
+    fn web_source_aggregates_company_boards() {
+        let (db, path) = temp_db("web-sources");
+        for (id, source) in [
+            ("lever", "lever"),
+            ("ashby", "ashby"),
+            ("greenhouse", "greenhouse"),
+            ("workable", "workable"),
+            ("web", "web"),
+            ("gupy", "gupy"),
+            ("remoteok", "remoteok"),
+        ] {
+            let mut job = sample_job(id, 5.0, true);
+            job.source = source.into();
+            job.external_id = format!("{source}-{id}");
+            db.upsert_job(&job).unwrap();
+        }
+
+        let web = db
+            .list_jobs(&JobsQuery {
+                sources: Some(vec!["web".into()]),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(web.len(), 5, "web = every company board + discovery");
+
+        let mixed = db
+            .list_jobs(&JobsQuery {
+                sources: Some(vec!["web".into(), "gupy".into()]),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(mixed.len(), 6);
 
         drop(db);
         cleanup(&path);

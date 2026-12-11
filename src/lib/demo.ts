@@ -346,6 +346,8 @@ export function demoStats(demo: Demo): Stats {
   };
 }
 
+const DEMO_WEB_BOARDS = new Set(['web', 'lever', 'ashby', 'greenhouse', 'workable']);
+
 export function demoListJobs(demo: Demo, query: JobsQuery): Job[] {
   const search = (query.search ?? '').trim().toLowerCase();
   const minScore = query.min_score ?? 0;
@@ -365,7 +367,12 @@ export function demoListJobs(demo: Demo, query: JobsQuery): Job[] {
     if (remoteOnly && j.remote !== true) return false;
     if (minCoverage > 0 && (j.match_data?.coverage ?? 0) < minCoverage) return false;
     if (maxGaps !== null && (j.match_data?.gap_skills?.length ?? 99) > maxGaps) return false;
-    if (sources.length && !sources.includes(j.source)) return false;
+    if (sources.length) {
+      const matches = sources.some((source) =>
+        source === 'web' ? DEMO_WEB_BOARDS.has(j.source) : j.source === source
+      );
+      if (!matches) return false;
+    }
     if (cutoff !== null) {
       const date = new Date(j.posted_at ?? j.first_seen_at).getTime();
       if (Number.isNaN(date) || date < cutoff) return false;

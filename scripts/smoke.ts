@@ -232,6 +232,22 @@ try {
       (await cdp.count(byTestId('source-wellfound'))) === 1
   );
 
+  await cdp.click(byTestId('source-web'));
+  await Bun.sleep(500);
+  const webRows = await cdp.count('[data-testid^="job-row-"]');
+  check(
+    'web filter aggregates company boards',
+    webRows === 3 && webRows < allRows,
+    `${allRows} -> ${webRows}`
+  );
+  check(
+    'board rows show ATS and company stacked',
+    (await cdp.count(byTestId('job-board'))) > 0 &&
+      (await cdp.count(byTestId('job-company'))) === (await cdp.count(byTestId('job-board')))
+  );
+  await cdp.click(byTestId('source-all'));
+  await Bun.sleep(500);
+
   await cdp.click(byTestId('date-24h'));
   await Bun.sleep(500);
   const recentRows = await cdp.count('[data-testid^="job-row-"]');
