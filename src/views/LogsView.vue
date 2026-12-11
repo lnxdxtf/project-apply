@@ -2,9 +2,10 @@
 import { computed } from 'vue';
 
 import LogTerminal from '../components/LogTerminal.vue';
+import AnimatedNumber from '../components/AnimatedNumber.vue';
 import WorkerCard from '../components/WorkerCard.vue';
 import BarcodeMark from '../components/BarcodeMark.vue';
-import { clearLogs, fmtNumber, latestLogRunId, runCycleNow, state } from '../lib/store';
+import { clearLogs, latestLogRunId, runCycleNow, state } from '../lib/store';
 
 const levels = [
   { value: 'all', label: 'ALL' },
@@ -15,19 +16,44 @@ const levels = [
 
 const running = computed(() => state.status?.running ?? false);
 const summary = computed(() => state.status?.last_summary ?? null);
-const nextRun = computed(() => {
-  const interval = state.settings?.schedule.interval_minutes ?? 0;
-  if (!interval) return 'MANUAL';
-  return `${interval} MIN`;
-});
 
 const cells = computed(() => [
-  { label: 'FETCHED', value: fmtNumber(summary.value?.fetched ?? 0), tone: '' },
-  { label: 'INSERTED', value: fmtNumber(summary.value?.inserted ?? 0), tone: 'text-lime' },
-  { label: 'UPDATED', value: fmtNumber(summary.value?.updated ?? 0), tone: '' },
-  { label: 'FILTERED', value: fmtNumber(summary.value?.filtered_out ?? 0), tone: '' },
-  { label: 'ERRORS', value: fmtNumber(summary.value?.errors ?? 0), tone: summary.value?.errors ? 'text-err' : 'text-lime' },
-  { label: 'NEXT RUN', value: nextRun.value, tone: '' },
+  { label: 'FETCHED', value: summary.value?.fetched ?? 0, decimals: 0, tone: '', testid: 'cycle-fetched' },
+  {
+    label: 'INSERTED',
+    value: summary.value?.inserted ?? 0,
+    decimals: 0,
+    tone: 'text-lime',
+    testid: 'cycle-inserted',
+  },
+  {
+    label: 'UPDATED',
+    value: summary.value?.updated ?? 0,
+    decimals: 0,
+    tone: '',
+    testid: 'cycle-updated',
+  },
+  {
+    label: 'FILTERED',
+    value: summary.value?.filtered_out ?? 0,
+    decimals: 0,
+    tone: '',
+    testid: 'cycle-filtered',
+  },
+  {
+    label: 'ERRORS',
+    value: summary.value?.errors ?? 0,
+    decimals: 0,
+    tone: summary.value?.errors ? 'text-err' : 'text-lime',
+    testid: 'cycle-errors',
+  },
+  {
+    label: 'TOTAL JOBS',
+    value: state.stats?.total ?? state.status?.total_jobs ?? 0,
+    decimals: 0,
+    tone: '',
+    testid: 'cycle-total-jobs',
+  },
 ]);
 </script>
 
@@ -43,7 +69,7 @@ const cells = computed(() => [
         <h1 class="dk-h1">LOGS</h1>
         <p class="dk-sub">
           LIVE FEED · RUN #{{ latestLogRunId() ?? summary?.run_id ?? '—' }} · {{ (summary?.trigger ?? 'manual').toUpperCase() }}
-          <span v-if="summary?.finished_at"> · {{ fmtNumber(summary?.fetched ?? 0) }} FETCHED</span>
+          <span v-if="summary?.finished_at"> · <AnimatedNumber :value="summary?.fetched ?? 0" /> FETCHED</span>
         </p>
         <BarcodeMark seed="view:logs" testid="barcode" tone="text-white/15" class="mt-3" />
       </div>
@@ -55,10 +81,14 @@ const cells = computed(() => [
       </div>
     </div>
 
-    <div class="mt-6 grid shrink-0 grid-cols-6 border border-white/8 max-[900px]:grid-cols-3" data-testid="cycle-strip">
+    <div class="mt-6 flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.14em] text-dim">
+      <span>LAST RUN</span>
+      <span>TOTAL JOBS IS CURRENT</span>
+    </div>
+    <div class="mt-2 grid shrink-0 grid-cols-6 border border-white/8 max-[900px]:grid-cols-3" data-testid="cycle-strip">
       <div v-for="cell in cells" :key="cell.label" class="border-r border-white/8 px-4 py-3.5 last:border-r-0 max-[900px]:border-b max-[900px]:border-white/8">
         <span class="block font-mono text-[9px] uppercase tracking-[0.16em] text-dim">{{ cell.label }}</span>
-        <b :class="['mt-1 block font-mono text-xl font-bold tabular', cell.tone]">{{ cell.value }}</b>
+        <b :data-testid="cell.testid" :class="['mt-1 block font-mono text-xl font-bold tabular', cell.tone]"><AnimatedNumber :value="cell.value" :decimals="cell.decimals" /></b>
       </div>
     </div>
 

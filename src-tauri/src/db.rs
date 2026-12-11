@@ -287,6 +287,17 @@ impl Db {
         Ok(())
     }
 
+    /// Removes every `meta.<prefix>*` row. Used by the settings reset to drop
+    /// source cooldowns without touching job history.
+    pub fn clear_meta_prefix(&self, prefix: &str) -> AppResult<usize> {
+        let conn = self.lock()?;
+        let removed = conn.execute(
+            "DELETE FROM settings WHERE key LIKE ?1",
+            params![format!("meta.{prefix}%")],
+        )?;
+        Ok(removed)
+    }
+
     pub fn save_settings(&self, settings: &Settings) -> AppResult<()> {
         let conn = self.lock()?;
         conn.execute(
@@ -607,7 +618,7 @@ impl Db {
                     COALESCE(SUM(status = 'shortlisted'), 0),
                     COALESCE(SUM(status = 'applied'), 0),
                     COALESCE(SUM(status = 'dismissed'), 0),
-                    COALESCE(AVG(score), 0),
+                    COALESCE(AVG(CASE WHEN status NOT IN ('filtered_out', 'dismissed') THEN score END), 0),
                     COALESCE(MAX(score), 0),
                     COALESCE(SUM(last_seen_at >= datetime('now', '-1 day')), 0)
              FROM jobs",
@@ -762,6 +773,22 @@ impl Db {
     pub fn clear_jobs(&self) -> AppResult<i64> {
         let conn = self.lock()?;
         let removed = conn.execute("DELETE FROM jobs", [])?;
+        Ok(removed as i64)
+    }
+
+    /// Drops jobs that no longer match the search terms. Jobs with a manual
+    /// status (applied/shortlisted/dismissed) are always preserved.
+    pub fn purge_outside_search_terms(&self) -> AppResult<i64> {
+        let conn = self.lock()?;
+        let removed = conn.execute(
+            "DELETE FROM jobs
+             WHERE status NOT IN ('applied', 'dismissed', 'shortlisted')
+               AND (filter_reason = ?1 OR filter_reasons LIKE ?2)",
+            params![
+                crate::score::OUTSIDE_SEARCH_TERMS,
+                format!("%{}%", crate::score::OUTSIDE_SEARCH_TERMS)
+            ],
+        )?;
         Ok(removed as i64)
     }
 

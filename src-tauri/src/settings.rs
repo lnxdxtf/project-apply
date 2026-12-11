@@ -41,12 +41,11 @@ impl Default for Search {
             enabled: true,
             run_with_worker: false,
             terms: vec![
-                "rust".into(),
-                "node".into(),
-                "typescript".into(),
-                "backend".into(),
-                "full stack".into(),
+                "developer".into(),
                 "software engineer".into(),
+                "fullstack".into(),
+                "backend".into(),
+                "frontend".into(),
             ],
             locations: vec!["brazil".into(), "latam".into(), "remote".into()],
             query_domains: vec![
@@ -147,7 +146,7 @@ impl Default for Scoring {
             weight_seniority: 1.5,
             weight_remote: 1.0,
             weight_recency: 1.0,
-            stack_curve: 0.85,
+            stack_curve: 0.7,
             avoid_stacks: Vec::new(),
             unleveled_mid: true,
         }
@@ -285,7 +284,7 @@ impl Default for Filters {
             keywords_required: Vec::new(),
             keywords_blocked: Vec::new(),
             locations_allowed: Vec::new(),
-            min_score: 0.0,
+            min_score: 5.0,
             title_blocked: Vec::new(),
         }
     }

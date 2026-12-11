@@ -694,20 +694,6 @@ pub fn job_id(source: &str, external_id: &str) -> String {
     format!("{hash:016x}")
 }
 
-/// Same posting found on several sources or regions: direct boards win over aggregators.
-fn source_priority(source: &str) -> u8 {
-    match source {
-        "greenhouse" | "ashby" | "lever" | "workable" => 0,
-        "remotive" | "jobicy" | "weworkremotely" | "remoteok" => 2,
-        _ => 1,
-    }
-}
-
-pub fn dedupe_all(mut jobs: Vec<NormalizedJob>) -> Vec<NormalizedJob> {
-    jobs.sort_by_key(|job| source_priority(&job.source));
-    dedupe(jobs)
-}
-
 // --------------------------------------------------------------- helpers
 
 pub(crate) async fn fetch_text(client: &Client, url: &str) -> AppResult<String> {
@@ -1107,7 +1093,7 @@ pub async fn fetch_himalayas(client: &Client, limit: u32) -> AppResult<Vec<Norma
     Ok(out)
 }
 
-fn normalize_title(title: &str) -> String {
+pub(crate) fn normalize_title(title: &str) -> String {
     title
         .split_whitespace()
         .collect::<Vec<_>>()

@@ -10,6 +10,7 @@ import {
   timeAgo,
 } from '../lib/store';
 import type { Profile } from '../lib/types';
+import AnimatedNumber from '../components/AnimatedNumber.vue';
 import BarcodeMark from '../components/BarcodeMark.vue';
 
 const draft = reactive<Profile>({
@@ -328,7 +329,7 @@ async function saveText() {
           <div class="dk-card mt-5">
             <div class="dk-card-h">
               DETECTED SKILLS
-              <span class="dk-chip dk-chip-lime" data-testid="skills-counter">{{ draft.skills.length }} SKILLS</span>
+              <span class="dk-chip dk-chip-lime" data-testid="skills-counter"><AnimatedNumber :value="draft.skills.length" /> SKILLS</span>
             </div>
             <div class="dk-card-b">
               <p v-if="!draft.skills.length" class="m-0 font-mono text-[10px] uppercase tracking-[0.06em] text-dim">
@@ -392,7 +393,7 @@ async function saveText() {
               <i v-for="n in 8" :key="n" class="h-1 flex-1" :class="n <= filled ? 'bg-lime' : 'bg-white/12'"></i>
             </div>
             <div class="dk-kv"><span>FIELDS</span><b>{{ filled }}/8</b></div>
-            <div class="dk-kv"><span>SKILL TAGS</span><b>{{ draft.skills.length }}</b></div>
+            <div class="dk-kv"><span>SKILL TAGS</span><b><AnimatedNumber :value="draft.skills.length" /></b></div>
             <div class="dk-kv"><span>CONTACTABLE</span><b :class="draft.email ? 'text-lime' : 'text-err'">{{ draft.email ? 'YES' : 'NO' }}</b></div>
             <div class="dk-kv"><span>PARSE ENGINE</span><b>{{ hasProfile ? 'RUST LOCAL' : '—' }}</b></div>
             <div class="dk-kv"><span>LAST IMPORT</span><b>{{ draft.updated_at ? timeAgo(draft.updated_at) : '—' }}</b></div>

@@ -1,7 +1,8 @@
 ﻿<script setup lang="ts">
 import { computed } from 'vue';
 
-import { fmtNumber, latestLogRunId, state, timeAgo } from '../lib/store';
+import { latestLogRunId, state, timeAgo } from '../lib/store';
+import AnimatedNumber from './AnimatedNumber.vue';
 import BarcodeMark from './BarcodeMark.vue';
 
 const status = computed(() => state.status);
@@ -49,8 +50,8 @@ const lastRun = computed(() => (status.value?.last_run_at ? timeAgo(status.value
       <div class="mt-3">
         <div class="dk-kv"><span>LAST RUN</span><b>{{ lastRun }}</b></div>
         <div class="dk-kv"><span>NEXT RUN</span><b>{{ nextRun }}</b></div>
-        <div class="dk-kv"><span>TOTAL JOBS</span><b>{{ fmtNumber(status?.total_jobs ?? 0) }}</b></div>
-        <div class="dk-kv"><span>TOTAL LOGS</span><b>{{ fmtNumber(status?.total_logs ?? 0) }}</b></div>
+        <div class="dk-kv"><span>TOTAL JOBS</span><b data-testid="worker-total-jobs"><AnimatedNumber :value="status?.total_jobs ?? 0" /></b></div>
+        <div class="dk-kv"><span>TOTAL LOGS</span><b data-testid="worker-total-logs"><AnimatedNumber :value="status?.total_logs ?? 0" /></b></div>
         <div class="dk-kv"><span>DB PATH</span><b class="max-w-[190px] truncate" :title="status?.db_path">{{ status?.db_path ?? '—' }}</b></div>
       </div>
     </div>

@@ -38,6 +38,8 @@ export const api = {
     call<Settings>('update_settings', { settings }),
   activateBoardPresets: (presets: { source: AtsSource; slug: string }[]) =>
     call<Settings | null>('activate_board_presets', { presets }),
+  resetSettings: (presets: { source: AtsSource; slug: string }[]) =>
+    call<{ settings: Settings; rescored: number }>('reset_settings', { presets }),
   getProfile: () => call<Profile | null>('get_profile'),
   clearProfile: () => call<void>('clear_profile'),
   importCv: (path: string) => call<Profile>('import_cv', { path }),

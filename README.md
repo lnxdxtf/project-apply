@@ -180,7 +180,9 @@ Settings e Profile salvam automaticamente **800 ms após a última mudança**, s
 O indicador `AUTO-SAVE / SAVING… / SAVED` confirma. Mudanças que afetam vagas
 (filters, scoring, search terms) disparam o rescore; schedule/sources/system/notifications
 salvam sem rescore. No Profile, edições de contato não rescoram; skills/senioridade/raw text
-rescoram. O `RESET` recarrega o último estado salvo.
+rescoram. O `RESET` recarrega o último estado salvo. **RESET SETTINGS** (Maintenance) volta tudo
+ao padrão dev-fullstack, mantém as vagas, reativa os 62 presets e recalcula — a chave SerpAPI
+fica no keychain e não é tocada.
 
 ## Logs
 
@@ -193,10 +195,26 @@ O terminal agrupa as mensagens **por rodada do worker**:
 - Em erro a linha mantém o último texto, fica vermelha e a linha seguinte mostra o motivo.
 - As 20 rodadas mais recentes ficam na tela; as antigas continuam no SQLite.
 
+## Worker em tempo real
+
+- O worker **insere por fonte**: assim que um pack termina (ex.: `gupy:desenvolvedor`), as vagas
+  são deduplicadas, pontuadas e gravadas; o front recebe `jobs-updated` e as vagas aparecem sem
+  esperar as outras fontes.
+- Até 8 fontes buscam em paralelo; cada uma pode emitir progresso a cada ~25/50 vagas.
+- O evento `worker-source` alimenta o **mini log de 3 linhas na topbar**, ao lado de `LOCAL DB`:
+  fonte + `+N` inseridos (ou `ERR`). Clicar em qualquer linha abre **Logs**.
+- `worker-progress` atualiza FETCHED/INSERTED/UPDATED/FILTERED/ERRORS da página Logs durante o
+  ciclo, não só no fim.
+- Os contadores principais usam `AnimatedNumber` (count-up de ~400 ms, respeita
+  `prefers-reduced-motion`).
+- A lista atualiza sozinha quando você está no topo; se estiver scrollado, os contadores mudam
+  sem pular o scroll.
+
 ## Danger zone
 
 Em **Settings → 08 DANGER ZONE**: apagar todas as vagas (exige digitar `DELETE`) e limpar o
-histórico de logs. Perfil e configurações são preservados.
+histórico de logs. Perfil e configurações são preservados. Ao limpar vagas/logs, os totais do
+WorkerCard e da página Logs zeram na hora.
 
 ## Bandeja, autostart e notificações
 
@@ -227,14 +245,15 @@ Boards grandes (Greenhouse ~3,6 MB) fazem retry automático com backoff e timeou
 score = 10 × fit × stack^curva
 ```
 
-- **stack** (0..1): fração das suas skills do CV citadas na vaga; um acerto no título dá um
-  bônus de 15% (máx. 0.85 sem título). Sem catálogo, a vaga não “exige” skills conhecidas: o
-  que conta é quantas das suas skills aparecem no anúncio.
+- **stack** (0..1): fração das **skills que a vaga pede** que estão no seu CV. O léxico técnico
+  lê o título e o texto do anúncio (`Vue`, `Node.js`, `NuxtJS`, `Prisma`, `PostgreSQL`,
+  `Kubernetes`, `Terraform`…). Para vagas dev há um piso: `stack = 0.25 + 0.75 × cobertura`.
+  Assim uma vaga com ~40% dos requisitos já passa de 5; vagas fora da área não recebem o piso.
 - **fit** (0..1): média ponderada de cargo (mesma área 2.5 · tech adjacente 1.8 · fora 0.5),
   senioridade (igual 1.5 · 1 nível 1.0 · 2 níveis 0.4), remoto (1.0 / 0.35) e recência
   (≤3d 1.0 · ≤7d 0.85 · ≤14d 0.65 · ≤30d 0.45 · antiga 0.25). Pesos em
   **Settings → 05 SCORING** (defaults 2.5 / 1.5 / 1 / 1).
-- **curva**: 0.70 suave · **0.85 equilibrado** · 1.00 estrito.
+- **curva**: **0.70 suave (default)** · 0.85 equilibrado · 1.00 estrito.
 
 As famílias (engenharia, vendas, marketing, design, produto, suporte, finanças, jurídico,
 recruiting, etc.) são inferidas do **texto do CV + skills**, não de um catálogo fixo. Um cargo
@@ -246,7 +265,9 @@ corpo → stack −30%. **Vagas sem nível** contam como mid por default.
 
 Sem currículo importado o score é neutro (5.0) e isso fica explícito na UI e nos logs.
 
-Vagas que falham em um filtro viram `filtered_out` com o motivo salvo — nada é descartado.
+Vagas que falham em um filtro viram `filtered_out` com o motivo salvo. A exceção é
+**`outside search terms`**: elas são descartadas no ingest (e as antigas são apagadas no rescore),
+exceto vagas com status manual (`applied`/`shortlisted`/`dismissed`).
 
 ## Status e filtros
 
@@ -300,16 +321,17 @@ mobile ela continua ali, já que o bloco direito é oculto.
 ## Cobertura de skills
 
 Cada vaga guarda no `match_data`:
-- **matched**: skills do CV citadas na vaga;
-- **gap_skills**: skills extraídas da seção de requisitos da vaga que não estão no CV;
+- **role_skills**: skills que a vaga pede, extraídas do título + texto com o léxico técnico;
+- **matched**: skills pedidas que estão no CV;
+- **gap_skills**: skills pedidas que **não** estão no CV;
 - **missing_skills**: skills do CV que a vaga não cita;
-- **coverage** = matched / skills do CV.
+- **coverage** = matched / skills pedidas pela vaga.
 
-A linha mostra `▰▰▰▰▱▱ 72% · 6 MATCHED · 6 GAPS` e a sidebar repete o número.
-As skills da vaga vêm da seção `Requirements`/`Qualifications`/`Requisitos` (bullets,
-vírgulas, `;`, `|`, `/`), com limpeza de prefixos (“experience with”, “knowledge of”) e limite
-de 5 palavras por item. Sem seção de requisitos, gaps fica vazio. O scan usa fronteira de
-palavra ("Go" não casa com "algorithms", "Java" não casa com "JavaScript").
+A linha mostra `72% · 7/10 MATCHED · 3 GAPS`; a sidebar repete `7 OF 10 REQUESTED SKILLS ON
+YOUR CV` e lista os nomes dos gaps. O scan usa fronteira de palavra ("Go" não casa com
+"algorithms", "Java" não casa com "JavaScript") e canonicaliza aliases (`Node` → `Node.js`,
+`NuxtJS` → `Nuxt`, `postgres` → `PostgreSQL`). Se o anúncio não tiver skill reconhecida, a
+cobertura é escondida em vez de mostrar `0/0`.
 
 ## Estrutura
 
@@ -317,8 +339,8 @@ palavra ("Go" não casa com "algorithms", "Java" não casa com "JavaScript").
 src/                      # Vue 3 + TS
 src/App.vue               # shell: topbar sticky + views + toast + boot
 src/style.css             # Tailwind 4 (@import) + @theme tokens + classes do design
-src/components/           # AppTopbar, StatsStrip, FilterBar, JobRow, MatchBreakdown,
-                          # StatusPill, WorkerCard, LogTerminal
+src/components/           # AppTopbar, TopbarSourceLog, StatsStrip, AnimatedNumber,
+                          # FilterBar, JobRow, MatchBreakdown, WorkerCard, LogTerminal
 src/views/                # JobsView, ProfileView, SettingsView, LogsView
 src/lib/api.ts            # wrappers de invoke()
 src/lib/store.ts          # estado reativo + eventos do Tauri (única fonte de lógica)

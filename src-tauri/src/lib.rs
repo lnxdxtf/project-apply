@@ -6,6 +6,7 @@ mod models;
 mod profile;
 mod score;
 mod settings;
+mod skill_lexicon;
 mod text;
 mod worker;
 
@@ -237,6 +238,7 @@ pub fn run() {
             commands::get_settings,
             commands::update_settings,
             commands::activate_board_presets,
+            commands::reset_settings,
             commands::get_profile,
             commands::clear_profile,
             commands::import_cv,

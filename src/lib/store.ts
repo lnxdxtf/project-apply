@@ -24,6 +24,7 @@ import type {
   Profile,
   RunSummary,
   Settings,
+  SourceLogEntry,
   SourceTermsPreview,
   Stats,
   WorkerStatus,
@@ -60,6 +61,8 @@ export const state = reactive({
   viewCount: 0,
   newSinceAt: null as string | null,
   newSinceCount: 0,
+  sourceLog: [] as SourceLogEntry[],
+  liveDirty: false,
   loadingMore: false,
   loadedAll: false,
   logLevel: 'all',
@@ -85,6 +88,10 @@ export function notify(kind: Toast['kind'], text: string) {
 
 export function setView(view: ViewKey) {
   state.view = view;
+  if (view === 'jobs' && state.liveDirty) {
+    state.liveDirty = false;
+    void refreshJobs();
+  }
 }
 
 // ------------------------------------------------------------------ refresh
@@ -97,6 +104,7 @@ export async function refreshJobs() {
   state.query.offset = 0;
   state.loadingMore = false;
   state.loadedAll = false;
+  state.liveDirty = false;
 
   if (!IS_TAURI) {
     const all = demoListJobs(demo, { ...state.query, limit: 100_000, offset: 0 });
@@ -280,6 +288,31 @@ export async function runCycleNow() {
         demo.status = { ...demo.status, running: false, last_run_at: summary.finished_at, last_summary: summary };
         state.status = demoWorkerStatus(demo);
         state.logs = [...demo.logs];
+        const now = Date.now();
+        state.sourceLog = [
+          {
+            source: 'gupy:desenvolvedor',
+            fetched: 16,
+            inserted: 1,
+            updated: 0,
+            filtered: 4,
+            ok: true,
+            error: null,
+            at: new Date(now).toISOString(),
+          },
+          {
+            source: 'ashby:linear',
+            fetched: 22,
+            inserted: 0,
+            updated: 0,
+            filtered: 2,
+            ok: true,
+            error: null,
+            at: new Date(now - 4_000).toISOString(),
+          },
+          ...state.sourceLog,
+        ].slice(0, 3);
+        void refreshStats();
         notify('success', 'Demo cycle finished.');
       }, 900);
       return;
@@ -464,12 +497,16 @@ export async function clearLogs() {
     if (!IS_TAURI) {
       demo.logs = [];
       state.logs = [];
+      state.sourceLog = [];
+      await refreshStatus();
       notify('success', 'Logs cleared.');
       return;
     }
     await api.clearLogs();
     state.logs = [];
+    state.sourceLog = [];
     notify('success', 'Logs cleared.');
+    await refreshStatus();
   } catch (err) {
     notify('error', String(err));
   }
@@ -479,14 +516,27 @@ export async function clearJobs() {
   try {
     if (!IS_TAURI) {
       demo.jobs = [];
+      state.sourceLog = [];
       persistDemo(demo);
-      await Promise.all([refreshJobs(), refreshStats()]);
+      await Promise.all([
+        refreshJobs(),
+        refreshStats(),
+        refreshNewSince(),
+        refreshStatus(),
+      ]);
       notify('success', 'All demo jobs deleted.');
       return;
     }
     const removed = await api.clearJobs();
+    state.sourceLog = [];
     notify('success', `${removed} job(s) deleted.`);
-    await Promise.all([refreshJobs(), refreshStats(), refreshLogs()]);
+    await Promise.all([
+      refreshJobs(),
+      refreshStats(),
+      refreshLogs(),
+      refreshNewSince(),
+      refreshStatus(),
+    ]);
   } catch (err) {
     notify('error', String(err));
   }
@@ -642,15 +692,76 @@ function pushLog(entry: LogEntry) {
   }
 }
 
-async function activateBoardPresets() {
-  const presets = BOARD_SOURCES.flatMap((source) =>
+function presetCatalog() {
+  return BOARD_SOURCES.flatMap((source) =>
     BOARD_PRESETS[source].map((slug) => ({ source, slug }))
   );
+}
+
+async function activateBoardPresets() {
+  const presets = presetCatalog();
   try {
     const updated = await api.activateBoardPresets(presets);
     if (updated) state.settings = updated;
   } catch (err) {
     notify('error', `Could not activate preset boards: ${String(err)}`);
+  }
+}
+
+/** Reset settings to the dev-fullstack default, keep jobs, rescore. */
+export async function resetSettings() {
+  if (!IS_TAURI) {
+    notify('info', 'Reset needs the desktop app.');
+    return;
+  }
+  state.busy = true;
+  try {
+    const result = await api.resetSettings(presetCatalog());
+    state.settings = result.settings;
+    state.sourceLog = [];
+    applySettingsDefaults(result.settings);
+    notify('success', `Settings reset — ${result.rescored} job(s) rescored.`);
+    await Promise.all([refreshAll(), refreshLogs()]);
+  } catch (err) {
+    notify('error', String(err));
+  } finally {
+    state.busy = false;
+  }
+}
+
+let liveRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+let liveRefreshRunning = false;
+let liveRefreshQueued = false;
+
+/** Coalesce the per-source worker events into at most one live refresh. */
+function scheduleLiveRefresh() {
+  if (liveRefreshRunning) {
+    liveRefreshQueued = true;
+    return;
+  }
+  if (liveRefreshTimer) return;
+  liveRefreshTimer = setTimeout(runLiveRefresh, 700);
+}
+
+async function runLiveRefresh() {
+  liveRefreshTimer = null;
+  liveRefreshRunning = true;
+  try {
+    if (state.query.offset === 0) {
+      await refreshJobs();
+    } else {
+      state.liveDirty = true;
+    }
+    await Promise.all([refreshStats(), refreshNewSince()]);
+    if (state.status && state.stats) {
+      state.status.total_jobs = state.stats.total;
+    }
+  } finally {
+    liveRefreshRunning = false;
+    if (liveRefreshQueued) {
+      liveRefreshQueued = false;
+      scheduleLiveRefresh();
+    }
   }
 }
 
@@ -683,11 +794,27 @@ export async function init() {
 
   unlisteners.push(
     await listen<LogEntry>('worker-log', (event) => pushLog(event.payload)),
-    await listen('jobs-updated', async () => {
-      await Promise.all([refreshJobs(), refreshStats(), refreshNewSince()]);
+    await listen<RunSummary>('worker-progress', (event) => {
+      if (state.status) {
+        state.status.last_summary = event.payload;
+        state.status.running = true;
+      } else {
+        void refreshStatus();
+      }
+    }),
+    await listen<SourceLogEntry>('worker-source', (event) => {
+      state.sourceLog = [event.payload, ...state.sourceLog].slice(0, 3);
+    }),
+    await listen('jobs-updated', () => {
+      scheduleLiveRefresh();
     }),
     await listen('worker-run', async () => {
-      await Promise.all([refreshStatus(), refreshStats(), refreshJobs(), refreshNewSince()]);
+      if (state.query.offset === 0) {
+        await refreshJobs();
+      } else {
+        state.liveDirty = true;
+      }
+      await Promise.all([refreshStatus(), refreshStats(), refreshNewSince()]);
     }),
     await listen('worker-status', async () => {
       await refreshStatus();

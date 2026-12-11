@@ -29,6 +29,9 @@ pub fn is_remote(job: &NormalizedJob) -> bool {
     .any(|needle| contains_phrase(&haystack, needle))
 }
 
+/// A job that fails this rule is dropped at ingest instead of being stored.
+pub const OUTSIDE_SEARCH_TERMS: &str = "outside search terms";
+
 /// Every saved rule that rejects the job, in evaluation order.
 pub fn apply_filters(
     job: &NormalizedJob,
@@ -57,7 +60,34 @@ pub fn apply_filters(
                 .iter()
                 .any(|term| contains_phrase(&body, term) || contains_phrase(&job.title, term))
         {
-            reasons.push("outside search terms".into());
+            reasons.push(OUTSIDE_SEARCH_TERMS.into());
+        }
+
+        // When the user is searching for dev roles, do not let a marketing/legal/
+        // sales posting slip through just because it mentions developers.
+        let dev_focus = search_terms.iter().any(|term| {
+            let concept = crate::worker::terms::concept_for(term).map(|concept| concept.key);
+            matches!(
+                concept,
+                Some(
+                    "software"
+                        | "backend"
+                        | "frontend"
+                        | "fullstack"
+                        | "mobile"
+                        | "data"
+                        | "devops"
+                        | "qa"
+                        | "ml"
+                )
+            ) || crate::skill_lexicon::canonicalize(term).is_some()
+        });
+        if dev_focus {
+            if let Some(family) = detect_family(&job.title) {
+                if !family.is_tech() {
+                    reasons.push(format!("role outside your area ({})", family.label()));
+                }
+            }
         }
     }
 
@@ -517,23 +547,59 @@ pub fn score_job(
     let lower_body = description.to_lowercase();
     let lower_all = format!("{lower_title} {lower_body}");
 
-    let mut matched: Vec<String> = Vec::new();
-    let mut other: Vec<String> = Vec::new();
-    for skill in &cv_skills {
-        if contains_phrase_in(&lower_all, skill) {
-            matched.push(skill.clone());
-        } else {
-            other.push(skill.clone());
-        }
-    }
-    let title_matched = cv_skills
+    // Skills the posting asks for, read from its title and full text with the
+    // tech lexicon. This is the denominator the UI and the score use.
+    let job_text = format!("{} {}", job.title, description);
+    let job_skills = crate::skill_lexicon::extract(&job_text);
+    let cv_canonical: HashSet<String> = cv_skills
         .iter()
-        .filter(|skill| contains_phrase_in(&lower_title, skill))
-        .count();
-    let cv_total = cv_skills.len().max(1);
-    let coverage = matched.len() as f32 / cv_total as f32;
-    let title_bonus = if title_matched > 0 { 1.0 } else { 0.0 };
-    let mut stack = coverage * (0.85 + 0.15 * title_bonus);
+        .map(|skill| {
+            crate::skill_lexicon::canonicalize(skill)
+                .unwrap_or(skill)
+                .to_string()
+        })
+        .collect();
+    let matched: Vec<String> = job_skills
+        .iter()
+        .filter(|skill| cv_canonical.contains(skill.as_str()))
+        .cloned()
+        .collect();
+    let gap_skills: Vec<String> = job_skills
+        .iter()
+        .filter(|skill| !cv_canonical.contains(skill.as_str()))
+        .cloned()
+        .collect();
+    let matched_set: HashSet<&str> = matched.iter().map(String::as_str).collect();
+    let other: Vec<String> = cv_skills
+        .iter()
+        .filter(|skill| {
+            let canonical = crate::skill_lexicon::canonicalize(skill).unwrap_or(skill);
+            !matched_set.contains(canonical) && !contains_phrase_in(&lower_all, skill)
+        })
+        .cloned()
+        .collect();
+
+    let job_total = job_skills.len();
+    let cv_total = cv_skills.len();
+    let coverage = if job_total == 0 {
+        0.0
+    } else {
+        matched.len() as f32 / job_total as f32
+    };
+
+    let (role, family) = role_score(profile, job);
+    out.title = role;
+    let tech_role = family.map(|family| family.is_tech()).unwrap_or(true);
+
+    // A dev role starts at a 25% floor; the rest comes from the requested-skill
+    // coverage. Non-dev roles still need real coverage to score.
+    let mut stack = if job_total == 0 {
+        if tech_role { 0.5 } else { 0.0 }
+    } else if tech_role {
+        0.25 + 0.75 * coverage
+    } else {
+        coverage
+    };
 
     // Deal-breakers: an avoided stack that the CV does not have sinks the score.
     if !scoring.avoid_stacks.is_empty() {
@@ -563,20 +629,13 @@ pub fn score_job(
         }
     }
 
-    let role_skills = crate::profile::job_skills(&description);
-    let gap_skills: Vec<String> = role_skills
-        .iter()
-        .filter(|skill| !contains_phrase(&profile.raw_text, skill))
-        .cloned()
-        .collect();
     out.coverage = coverage;
+    out.job_total = job_total;
+    out.cv_total = cv_total;
     out.gap_skills = gap_skills;
-    out.role_skills = role_skills;
+    out.role_skills = job_skills;
     out.matched_skills = matched.clone();
-    out.missing_skills = other.iter().take(15).cloned().collect();
-
-    let (role, family) = role_score(profile, job);
-    out.title = role;
+    out.missing_skills = other;
 
     let job_rank = job_seniority(job);
     let profile_rank = profile.seniority.as_deref().and_then(seniority_rank);
@@ -613,7 +672,18 @@ pub fn score_job(
     out.total = (10.0 * out.fit * out.stack.powf(curve)).clamp(0.0, 10.0);
     out.total = (out.total * 10.0).round() / 10.0;
 
-    if !matched.is_empty() {
+    if job_total > 0 {
+        out.reasons.push(format!(
+            "{} of {} requested skill(s) on your CV{}",
+            matched.len(),
+            job_total,
+            if out.gap_skills.is_empty() {
+                String::new()
+            } else {
+                format!(" · {} gap(s)", out.gap_skills.len())
+            }
+        ));
+    } else if !matched.is_empty() {
         out.reasons.push(format!(
             "{} CV skill(s) mentioned: {}",
             matched.len(),
@@ -625,7 +695,8 @@ pub fn score_job(
                 .join(", ")
         ));
     } else {
-        out.reasons.push("no profile skill mentioned".into());
+        out.reasons
+            .push("no requested skill detected in the posting".into());
     }
     match family {
         Some(f) if f.is_tech() => out.reasons.push(format!("role match ({})", f.label())),
@@ -717,11 +788,13 @@ mod tests {
     fn role_skills_report_gaps_and_coverage() {
         let mut filtered = job();
         filtered.description =
-            Some("Requirements\n- Vue\n- Rust\n- Go\nResponsibilities\nBuild things".into());
+            Some("Requirements\n- Vue\n- Rust\n- Golang\nResponsibilities\nBuild things".into());
         let mut partial = profile();
         partial.skills = vec!["Vue".into(), "TypeScript".into()];
         let s = score_job(Some(&partial), &filtered, &Scoring::default());
-        assert_eq!(s.coverage, 0.5, "{s:?}");
+        assert_eq!(s.job_total, 3, "{s:?}");
+        assert_eq!(s.cv_total, 2, "{s:?}");
+        assert!((s.coverage - 1.0 / 3.0).abs() < 0.01, "{s:?}");
         assert!(
             s.gap_skills.contains(&"Rust".to_string()),
             "{:?}",
@@ -739,16 +812,13 @@ mod tests {
     fn stack_coverage_drives_the_score() {
         let mut j = job();
         j.title = "Software Engineer".into();
-        j.description = Some("Vue. Remote.".into());
-        let s = score_job(Some(&profile()), &j, &Scoring::default());
-        assert!(
-            s.total < 4.0,
-            "total={} stack={} fit={}",
-            s.total,
-            s.stack,
-            s.fit
+        j.description = Some(
+            "Vue, React, Angular, Svelte, Next.js, Nuxt, PHP, Java, C#, Go, Kafka. Remote.".into(),
         );
+        let s = score_job(Some(&profile()), &j, &Scoring::default());
+        assert!(s.job_total > 5, "job_total={} {:?}", s.job_total, s);
         assert!(s.coverage < 0.35, "coverage={}", s.coverage);
+        assert!(s.total < 6.0, "total={} stack={}", s.total, s.stack);
     }
 
     #[test]
@@ -757,7 +827,62 @@ mod tests {
         j.title = "PHP / Laravel Developer".into();
         j.description = Some("PHP, Laravel, MySQL. Remote.".into());
         let s = score_job(Some(&profile()), &j, &Scoring::default());
-        assert!(s.total < 3.0, "total={} stack={}", s.total, s.stack);
+        assert!(s.total < 4.0, "total={} stack={}", s.total, s.stack);
+    }
+
+    #[test]
+    fn thoughtworks_posting_reports_real_gaps() {
+        let mut j = job();
+        j.title = "Lead Developer (Vue.js, Node.js, TypeScript, NuxtJS)".into();
+        j.description = Some(
+            "Job qualifications\nTechnical Skills\n\
+             You are well-versed in Full Stack: Vue.js, node.js, TypeScript, NuxtJS, \
+             Prisma, GraphQL, TypeORM.\n\
+             Solid experience with AWS and PostgreSQL, Docker, Kubernetes (K8s), \
+             Terraform, GitLab CI, Ansible, and Podman.\n\
+             Knowledge of TDD and continuous integration."
+                .into(),
+        );
+        let s = score_job(Some(&profile()), &j, &Scoring::default());
+        assert!(s.matched_skills.contains(&"Vue".to_string()), "{s:?}");
+        assert!(
+            s.matched_skills.contains(&"TypeScript".to_string()),
+            "{s:?}"
+        );
+        assert!(s.gap_skills.contains(&"Nuxt".to_string()), "{s:?}");
+        assert!(s.gap_skills.contains(&"Prisma".to_string()), "{s:?}");
+        assert_eq!(
+            s.job_total,
+            s.matched_skills.len() + s.gap_skills.len(),
+            "{s:?}"
+        );
+    }
+
+    #[test]
+    fn boticario_backend_job_scores_above_five() {
+        let mut backend = profile();
+        backend.skills = vec![
+            "Node".into(),
+            "TypeScript".into(),
+            "MySQL".into(),
+            "Redis".into(),
+            "Docker".into(),
+            "AWS".into(),
+            "Github Actions".into(),
+        ];
+        let mut j = job();
+        j.title = "PESSOA DESENVOLVEDORA BACKEND NODEJS ESPECIALISTA".into();
+        j.description = Some(
+            "Requisitos e qualificações\n\
+             Node.js, microsserviços, REST APIs, Kafka, PostgreSQL, Docker, \
+             Kubernetes, AWS, Redis, MySQL, Github Actions, Clean Code."
+                .into(),
+        );
+        let s = score_job(Some(&backend), &j, &Scoring::default());
+        assert!(s.total >= 5.0, "total={} {:?}", s.total, s);
+        assert!(s.matched_skills.contains(&"Node.js".to_string()), "{s:?}");
+        assert!(s.gap_skills.contains(&"Kafka".to_string()), "{s:?}");
+        assert!(s.gap_skills.contains(&"Kubernetes".to_string()), "{s:?}");
     }
 
     #[test]
@@ -783,6 +908,21 @@ mod tests {
             (s.seniority - 0.7).abs() < 0.01,
             "seniority={}",
             s.seniority
+        );
+    }
+
+    #[test]
+    fn dev_terms_reject_non_tech_titles() {
+        let mut j = job();
+        j.title = "Senior Field Marketing Manager".into();
+        j.description = Some("Work with developers and our platform. Remote anywhere.".into());
+        let filters = Filters::default();
+        let reasons = apply_filters(&j, &filters, &["developer".into()]);
+        assert!(
+            reasons
+                .iter()
+                .any(|reason| reason.starts_with("role outside your area")),
+            "{reasons:?}"
         );
     }
 

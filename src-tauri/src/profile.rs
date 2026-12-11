@@ -35,28 +35,6 @@ const SKILL_HEADINGS: &[&str] = &[
     "tools",
 ];
 
-const JOB_SKILL_HEADINGS: &[&str] = &[
-    "requirements",
-    "qualifications",
-    "skills",
-    "must have",
-    "nice to have",
-    "what you'll need",
-    "what we're looking for",
-    "about you",
-    "requisitos",
-    "qualificações",
-    "qualificacoes",
-    "habilidades",
-    "competencias",
-    "competências",
-    "necessário",
-    "necessario",
-    "desejável",
-    "desejavel",
-    "o que buscamos",
-];
-
 const SECTION_STOP_HEADINGS: &[&str] = &[
     "responsibilities",
     "benefits",
@@ -241,12 +219,6 @@ fn skills_from_section(text: &str, headings: &[&str], limit: usize) -> Vec<Strin
 /// Skills are read from the CV's own skills section; there is no catalog.
 pub fn detect_skills(raw_text: &str) -> Vec<String> {
     skills_from_section(raw_text, SKILL_HEADINGS, 60)
-}
-
-/// Skills the posting asks for, read from its requirements/qualifications
-/// section. Used to show gaps against the CV.
-pub fn job_skills(description: &str) -> Vec<String> {
-    skills_from_section(description, JOB_SKILL_HEADINGS, 40)
 }
 
 fn detect_seniority(text: &str) -> Option<String> {
@@ -435,23 +407,6 @@ mod tests {
     }
 
     #[test]
-    fn long_requirement_lines_are_not_skipped() {
-        let job = "Requirements\n- Experience with JavaScript, TypeScript, Node, Rust, Docker, AWS, Redis, SQL and testing\nResponsibilities\nShip code";
-        let hits = job_skills(job);
-        for skill in [
-            "JavaScript",
-            "TypeScript",
-            "Node",
-            "Rust",
-            "Docker",
-            "AWS",
-            "Redis",
-        ] {
-            assert!(has(&hits, skill), "missing {skill} in {hits:?}");
-        }
-    }
-
-    #[test]
     fn cv_skills_come_from_the_skills_section() {
         let cv = "Jane Doe\nSKILLS\nSales, Negotiation, CRM, Pipeline management\nEXPERIENCE\nAccount Executive at Acme";
         let hits = detect_skills(cv);
@@ -468,24 +423,5 @@ mod tests {
         let hits = detect_skills(cv);
         assert_eq!(hits, vec!["Rust", "TypeScript", "Docker"]);
         assert!(!has(&hits, "Python"), "{hits:?}");
-    }
-
-    #[test]
-    fn job_skills_read_the_requirements_section() {
-        let job = "About the role\nBuild things.\nRequirements\n- 3+ years of experience with Python\n- Knowledge of SQL and AWS\n- Strong communication skills\nResponsibilities\nShip code";
-        let hits = job_skills(job);
-        assert!(has(&hits, "Python"), "{hits:?}");
-        assert!(has(&hits, "SQL and AWS"), "{hits:?}");
-        assert!(has(&hits, "communication skills"), "{hits:?}");
-        assert!(!has(&hits, "Responsibilities"), "{hits:?}");
-    }
-
-    #[test]
-    fn job_skills_work_for_sales_roles() {
-        let job = "What we're looking for\n- B2B sales experience\n- CRM and pipeline management\n- Negotiation skills\nBenefits\nHealth plan";
-        let hits = job_skills(job);
-        assert!(has(&hits, "B2B sales experience"), "{hits:?}");
-        assert!(has(&hits, "CRM and pipeline management"), "{hits:?}");
-        assert!(has(&hits, "Negotiation skills"), "{hits:?}");
     }
 }

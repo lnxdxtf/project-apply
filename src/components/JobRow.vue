@@ -3,6 +3,7 @@ import { computed } from 'vue';
 
 import { openJob, scoreBand, setView, timeAgo, updateJobStatus } from '../lib/store';
 import type { Job } from '../lib/types';
+import AnimatedNumber from './AnimatedNumber.vue';
 import BarcodeMark from './BarcodeMark.vue';
 import MatchBreakdown from './MatchBreakdown.vue';
 
@@ -80,21 +81,23 @@ function clip<T>(items: readonly T[], limit: number) {
 const gapSkills = computed(() => props.job.match_data?.gap_skills ?? []);
 
 /**
- * Skills on the CV that the posting mentions. The gaps are the posting's own
- * requirements that are missing from the CV.
+ * Skills the posting asks for. The gaps are the requested skills that are not
+ * on the CV, so `matched + gaps` is the denominator shown in the row.
  */
 const matchedSkills = computed(() => props.job.match_data?.matched_skills ?? []);
 const otherSkills = computed(() => props.job.match_data?.missing_skills ?? []);
-const cvTotal = computed(
-  () => matchedSkills.value.length + otherSkills.value.length
-);
+const jobTotal = computed(() => {
+  const stored = props.job.match_data?.job_total;
+  if (typeof stored === 'number') return stored;
+  return matchedSkills.value.length + gapSkills.value.length;
+});
 const matchedView = computed(() => clip(matchedSkills.value, SKILL_LIMITS.matched));
 const gapView = computed(() => clip(gapSkills.value, SKILL_LIMITS.gaps));
 const otherView = computed(() => clip(otherSkills.value, SKILL_LIMITS.other));
 
-/** Share of the CV's skills that the posting mentions; null when unknown. */
+/** Share of the posting's requested skills that are on the CV. */
 const coverage = computed<number | null>(() => {
-  const total = cvTotal.value;
+  const total = jobTotal.value;
   if (!total) return null;
   const stored = props.job.match_data?.coverage;
   const value = typeof stored === 'number' ? stored : matchedSkills.value.length / total;
@@ -170,6 +173,7 @@ const FILTER_BADGE_ORDER = [
   'OUT-LOCATION',
   'OUT-SCORE',
   'OUT-REMOTE',
+  'OUT-ROLE',
   'OUT-KEYWORD',
   'OUT-TITLE',
   'OUT-OTHER',
@@ -180,6 +184,7 @@ function filterLabel(reason: string): string {
   if (lower.startsWith('location not in')) return 'OUT-LOCATION';
   if (lower.startsWith('score ')) return 'OUT-SCORE';
   if (lower.startsWith('remote only')) return 'OUT-REMOTE';
+  if (lower.startsWith('role outside your area')) return 'OUT-ROLE';
   if (lower.startsWith('blocked title')) return 'OUT-TITLE';
   if (lower.startsWith('blocked keyword') || lower.startsWith('missing a required keyword')) {
     return 'OUT-KEYWORD';
@@ -246,9 +251,9 @@ function restore() {
       class="dk-sum relative max-[900px]:grid-cols-[48px_minmax(0,1fr)_14px] max-[900px]:gap-3"
       :class="{ 'is-filtered': isFiltered }"
     >
-      <span :class="['dk-score', scoreClass]" data-testid="job-score">{{
-        job.score.toFixed(1)
-      }}</span>
+      <span :class="['dk-score', scoreClass]" data-testid="job-score"
+        ><AnimatedNumber :value="job.score" :decimals="1"
+      /></span>
 
       <span class="min-w-0">
         <b class="block text-[15px] font-semibold leading-tight tracking-[0.005em]">{{
@@ -281,7 +286,7 @@ function restore() {
             class="flex items-center gap-2 font-mono text-[9px] uppercase tracking-[0.06em]"
             :class="isFiltered ? 'text-white/80' : 'text-dim'"
             data-testid="job-coverage"
-            :title="`${matchedSkills.length} of ${cvTotal} CV skills are mentioned in the posting`"
+            :title="`${matchedSkills.length} of ${jobTotal} requested skills are on your CV`"
           >
             <span
               class="hidden h-[3px] w-[40px] min-[1100px]:block"
@@ -298,12 +303,17 @@ function restore() {
                 'font-mono text-[10.5px] font-normal tabular',
                 isFiltered ? 'text-white' : coverageClass,
               ]"
-              >{{ coveragePct }}%</b
+              ><AnimatedNumber :value="coveragePct ?? 0" />%</b
             >
             <span aria-hidden="true">·</span>
-            <span>{{ matchedSkills.length }}/{{ cvTotal }} MATCHED</span>
+            <span
+              ><AnimatedNumber :value="matchedSkills.length" />/<AnimatedNumber
+                :value="jobTotal"
+              />
+              MATCHED</span
+            >
             <span aria-hidden="true">·</span>
-            <span>{{ gapSkills.length }} GAPS</span>
+            <span><AnimatedNumber :value="gapSkills.length" /> GAPS</span>
           </span>
         </span>
       </span>
@@ -410,25 +420,28 @@ function restore() {
           <template v-if="coveragePct !== null">
             <div
               class="mt-[18px] flex items-baseline justify-between gap-3"
-              title="Raw coverage: role skills on your CV. The score uses the weighted STACK above."
+              title="Share of the posting's requested skills that are on your CV. The score uses the weighted STACK above."
             >
               <div class="dk-lbl">SKILL COVERAGE</div>
               <b
                 :class="['font-mono text-[15px] font-bold tabular', coverageClass]"
                 data-testid="coverage-value"
-                >{{ coveragePct }}%</b
+                ><AnimatedNumber :value="coveragePct ?? 0" />%</b
               >
             </div>
             <span class="dk-bar mt-1.5" aria-hidden="true">
               <i :style="{ width: `${coveragePct}%`, background: coverageColor }"></i>
             </span>
             <p class="mt-1 font-mono text-[9px] uppercase tracking-[0.06em] text-dim">
-              {{ matchedSkills.length }} OF {{ cvTotal }} CV SKILLS MENTIONED
+              <AnimatedNumber :value="matchedSkills.length" /> OF
+              <AnimatedNumber :value="jobTotal" /> REQUESTED SKILLS ON YOUR CV
             </p>
           </template>
 
           <template v-if="matchedSkills.length">
-            <div class="dk-lbl mt-[18px]">MATCHED · {{ matchedSkills.length }}</div>
+            <div class="dk-lbl mt-[18px]">
+              MATCHED · <AnimatedNumber :value="matchedSkills.length" />
+            </div>
             <p class="mt-1 font-mono text-[9px] uppercase tracking-[0.06em] text-dim">
               IN THE POSTING AND ON YOUR CV
             </p>
@@ -446,7 +459,7 @@ function restore() {
           </template>
 
           <template v-if="gapSkills.length">
-            <div class="dk-lbl mt-4">GAPS · {{ gapSkills.length }}</div>
+            <div class="dk-lbl mt-4">GAPS · <AnimatedNumber :value="gapSkills.length" /></div>
             <p class="mt-1 font-mono text-[9px] uppercase tracking-[0.06em] text-dim">
               MENTIONED IN THE POSTING, NOT ON YOUR CV
             </p>
@@ -457,7 +470,9 @@ function restore() {
           </template>
 
           <template v-if="otherSkills.length">
-            <div class="dk-lbl mt-4">YOUR OTHER SKILLS · {{ otherSkills.length }}</div>
+            <div class="dk-lbl mt-4">
+              YOUR OTHER SKILLS · <AnimatedNumber :value="otherSkills.length" />
+            </div>
             <p class="mt-1 font-mono text-[9px] uppercase tracking-[0.06em] text-dim">
               ON YOUR CV, NOT MENTIONED IN THE POSTING
             </p>

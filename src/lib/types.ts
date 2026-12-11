@@ -16,6 +16,10 @@ export interface ScoreBreakdown {
   gap_skills?: string[];
   /** Raw share of `role_skills` covered by the resume (0..1). */
   coverage?: number;
+  /** Number of skills the posting asks for. */
+  job_total?: number;
+  /** Number of skills on the resume. */
+  cv_total?: number;
   reasons: string[];
   no_profile: boolean;
 }
@@ -105,6 +109,17 @@ export interface WorkerStatus {
   db_path: string;
   total_jobs: number;
   total_logs: number;
+}
+
+export interface SourceLogEntry {
+  source: string;
+  fetched: number;
+  inserted: number;
+  updated: number;
+  filtered: number;
+  ok: boolean;
+  error: string | null;
+  at: string;
 }
 
 export interface SourcesSettings {

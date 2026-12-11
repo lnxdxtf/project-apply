@@ -145,6 +145,51 @@ pub fn activate_board_presets(
     Ok(Some(settings))
 }
 
+#[derive(Debug, Serialize)]
+pub struct ResetResult {
+    pub settings: Settings,
+    pub rescored: u32,
+}
+
+/// Resets every setting to the dev-fullstack default, keeps the jobs, enables
+/// the whole preset catalog and rescores. The SerpAPI key lives in the OS
+/// keychain, so it is untouched.
+#[tauri::command]
+pub fn reset_settings(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    presets: Vec<BoardPresetInput>,
+) -> AppResult<ResetResult> {
+    if state.worker.is_running() {
+        return Err(AppError(
+            "a worker cycle is running; try again when it finishes".into(),
+        ));
+    }
+    let mut settings = Settings::default();
+    settings.sources.ashby.clear();
+    settings.sources.greenhouse.clear();
+    settings.sources.lever.clear();
+    settings.sources.workable.clear();
+    for preset in presets {
+        settings.sources.add_board(&preset.source, &preset.slug);
+    }
+    state.db.save_settings(&settings)?;
+    let _ = state.db.clear_meta_prefix("source_cooldown.");
+    crate::sync_autostart(&app, settings.system.autostart);
+    let profile = state.db.get_profile()?;
+    let rescored = rescore_existing(&state.db, profile.as_ref(), &settings)?;
+    worker::log(
+        &app,
+        &state.db,
+        "warn",
+        "settings",
+        format!("settings reset to dev defaults — {rescored} job(s) rescored"),
+        None,
+    );
+    let _ = app.emit("jobs-updated", ());
+    Ok(ResetResult { settings, rescored })
+}
+
 // --------------------------------------------------------------- profile
 
 #[tauri::command]
@@ -513,6 +558,7 @@ pub(crate) fn rescore_existing(
         });
     }
     db.apply_rescore(&rows)?;
+    db.purge_outside_search_terms()?;
     Ok(rows.len() as u32)
 }
 

@@ -15,7 +15,7 @@ use std::collections::HashSet;
 pub const MAX_REMOTEOK_TAGS: usize = 10;
 
 pub struct Concept {
-    key: &'static str,
+    pub key: &'static str,
     /// Matching aliases (EN + PT). Lookup normalizes case, accents are kept.
     aliases: &'static [&'static str],
     /// Portuguese queries for Gupy.

@@ -4,7 +4,7 @@ import { computed, nextTick, reactive, ref, watch } from 'vue';
 import SettingsSection from '../components/SettingsSection.vue';
 import BarcodeMark from '../components/BarcodeMark.vue';
 
-import { clearJobs, clearLogs, detectCompany, previewSourceTerms, rescoreAll, runDiscovery, saveSettings, splitList, state, testNotification, clearSerpapiKey, saveSerpapiKey, serpapiKeyStatus, testSerpapiKey } from '../lib/store';
+import { clearJobs, clearLogs, detectCompany, previewSourceTerms, rescoreAll, resetSettings, runDiscovery, saveSettings, splitList, state, testNotification, clearSerpapiKey, saveSerpapiKey, serpapiKeyStatus, testSerpapiKey } from '../lib/store';
 import {
   BOARD_PRESETS,
   BOARD_URL_PATTERNS,
@@ -17,6 +17,20 @@ import type { Settings, SourceTermsPreview } from '../lib/types';
 
 const deleteConfirm = ref('');
 const deletingJobs = ref(false);
+const resetConfirm = ref('');
+const resettingSettings = ref(false);
+
+async function handleResetSettings() {
+  if (resetConfirm.value.trim().toUpperCase() !== 'RESET') return;
+  resettingSettings.value = true;
+  try {
+    await resetSettings();
+    reset();
+    resetConfirm.value = '';
+  } finally {
+    resettingSettings.value = false;
+  }
+}
 
 async function handleClearJobs() {
   if (deleteConfirm.value.trim().toUpperCase() !== 'DELETE') return;
@@ -1330,6 +1344,32 @@ watch(
       <button type="button" class="dk-btn dk-btn-danger" :disabled="state.busy" data-testid="rescore-all" @click="rescoreAll">
         RESCORE NOW
       </button>
+    </div>
+
+    <div class="mt-3 flex items-center justify-between gap-4 border border-white/8 bg-surface p-4 max-[900px]:flex-col max-[900px]:items-start">
+      <div>
+        <b class="block text-[13px] font-medium">Reset to dev defaults</b>
+        <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">
+          KEEPS JOBS · RESCORES · ENABLES ALL PRESETS · SERPAPI KEY STAYS
+        </small>
+      </div>
+      <div class="flex items-center gap-2">
+        <input
+          v-model="resetConfirm"
+          class="dk-input w-[120px]"
+          placeholder="TYPE RESET"
+          data-testid="reset-settings-confirm"
+        />
+        <button
+          type="button"
+          class="dk-btn shrink-0"
+          :disabled="resettingSettings || resetConfirm.trim().toUpperCase() !== 'RESET'"
+          data-testid="reset-settings"
+          @click="handleResetSettings"
+        >
+          {{ resettingSettings ? 'RESETTING.' : 'RESET SETTINGS' }}
+        </button>
+      </div>
     </div>
 
     </SettingsSection>

@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue';
 
 import { runCycleNow, setView, state, utcClock, type ViewKey } from '../lib/store';
 import BarcodeMark from './BarcodeMark.vue';
+import TopbarSourceLog from './TopbarSourceLog.vue';
 
 const tabs: { key: ViewKey; index: string; label: string }[] = [
   { key: 'jobs', index: '01', label: 'JOBS' },
@@ -78,6 +79,7 @@ onUnmounted(() => {
     <div
       class="ml-auto flex items-center gap-[18px] whitespace-nowrap border-l border-white/8 px-5 font-mono text-[10.5px] text-muted max-[900px]:w-full max-[900px]:justify-between max-[900px]:border-l-0 max-[900px]:border-t max-[900px]:border-white/8"
     >
+      <TopbarSourceLog />
       <span class="inline-flex items-center gap-[7px] text-lime" data-testid="local-db">
         <i class="block h-1.5 w-1.5 rounded-full bg-lime" aria-hidden="true"></i>
         LOCAL DB

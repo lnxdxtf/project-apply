@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ScoreBreakdown } from '../lib/types';
+import AnimatedNumber from './AnimatedNumber.vue';
 
 const props = defineProps<{ match: ScoreBreakdown }>();
 
@@ -24,13 +25,13 @@ function barPct(key: (typeof rawRows)[number]['key'], max: number): string {
   <div class="flex flex-col gap-2.5" data-testid="match-breakdown">
     <div
       class="grid grid-cols-[74px_minmax(0,1fr)_50px] items-center gap-2.5 font-mono text-[10px] tracking-[0.06em] text-muted"
-      title="Weighted stack: title 60%, description 40% (smoothed)"
+      title="Weighted stack: 25% dev floor + 75% of the posting's requested-skill coverage"
     >
       <span>STACK</span>
       <span class="dk-bar">
         <i :style="{ width: `${pct(match.stack)}%` }"></i>
       </span>
-      <b class="text-right font-normal tabular text-paper">{{ pct(match.stack) }}%</b>
+      <b class="text-right font-normal tabular text-paper"><AnimatedNumber :value="pct(match.stack)" />%</b>
     </div>
 
     <div
@@ -41,7 +42,7 @@ function barPct(key: (typeof rawRows)[number]['key'], max: number): string {
       <span class="dk-bar">
         <i :style="{ width: `${pct(match.fit)}%`, background: 'var(--color-blue)' }"></i>
       </span>
-      <b class="text-right font-normal tabular text-paper">{{ pct(match.fit) }}%</b>
+      <b class="text-right font-normal tabular text-paper"><AnimatedNumber :value="pct(match.fit)" />%</b>
     </div>
 
     <div
@@ -54,7 +55,7 @@ function barPct(key: (typeof rawRows)[number]['key'], max: number): string {
         <i :style="{ width: barPct(row.key, row.max) }"></i>
       </span>
       <b class="text-right font-normal tabular text-muted"
-        >{{ (match[row.key] as number).toFixed(1) }}/{{ row.max.toFixed(1) }}</b
+        ><AnimatedNumber :value="(match[row.key] as number)" :decimals="1" />/{{ row.max.toFixed(1) }}</b
       >
     </div>
 

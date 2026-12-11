@@ -510,11 +510,9 @@ try {
   );
   await cdp.click(byTestId('filter-all'));
   await Bun.sleep(300);
-  const pmCoverage = ((await cdp.text('[data-testid="job-row-demo-remoteok-pm"] [data-testid="job-coverage"]')) ?? '').trim();
   check(
-    'coverage shows 0% when no CV skill is mentioned',
-    pmCoverage.includes('0%'),
-    pmCoverage
+    'coverage hides when the posting has no recognized skills',
+    (await cdp.count('[data-testid="job-row-demo-remoteok-pm"] [data-testid="job-coverage"]')) === 0
   );
   const viewCard = ((await cdp.text(byTestId('stat-in-view'))) ?? '').toUpperCase();
   check(
@@ -814,6 +812,20 @@ try {
   const groupsAfter = await groupCount();
   check('logs create a new run section', groupsAfter > groupsBefore, `${groupsBefore} -> ${groupsAfter} runs`);
 
+  // Topbar mini log: latest sources + click-through to Logs.
+  await Bun.sleep(1100);
+  const sourceLine = ((await cdp.text(byTestId('topbar-source-log-0'))) ?? '').toUpperCase();
+  check(
+    'topbar source log shows the latest source',
+    sourceLine.includes('GUPY') || sourceLine.includes('ASHBY'),
+    sourceLine
+  );
+  await cdp.click(byTestId('nav-jobs'));
+  await Bun.sleep(250);
+  await cdp.click(byTestId('topbar-source-log-0'));
+  await Bun.sleep(350);
+  check('topbar source log opens the logs view', (await cdp.count(byTestId('view-logs'))) === 1);
+
   // Collapsible sections: toggling the newest header hides its lines.
   const lastToggle = `[data-testid="log-group-toggle-run-${groupsAfter}"]`;
   const linesOpen = await cdp.count(byTestId('log-line'));
@@ -877,6 +889,16 @@ try {
   await cdp.click(byTestId('nav-jobs'));
   await Bun.sleep(500);
   check('danger zone deletes all jobs', (await cdp.count(byTestId('jobs-empty'))) === 1);
+
+  await cdp.click(byTestId('nav-logs'));
+  await Bun.sleep(900);
+  const workerJobs = ((await cdp.text(byTestId('worker-total-jobs'))) ?? '').trim();
+  const cycleJobs = ((await cdp.text(byTestId('cycle-total-jobs'))) ?? '').trim();
+  check(
+    'logs total jobs zeroes after deleting jobs',
+    workerJobs === '0' && cycleJobs === '0',
+    `worker=${workerJobs} cycle=${cycleJobs}`
+  );
 } catch (err) {
   problems.push(`script error: ${err instanceof Error ? err.message : String(err)}`);
 } finally {

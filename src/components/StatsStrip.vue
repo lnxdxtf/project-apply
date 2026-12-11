@@ -1,30 +1,40 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 
-import { fmtNumber, scoreTone, state } from '../lib/store';
+import { scoreTone, state } from '../lib/store';
+import AnimatedNumber from './AnimatedNumber.vue';
 import BarcodeMark from './BarcodeMark.vue';
 
 const items = computed(() => {
   const stats = state.stats;
   if (!stats) return [];
   return [
-    { label: 'TOTAL', value: fmtNumber(stats.total), tone: '', hint: '', title: '' },
-    { label: 'NEW', value: fmtNumber(stats.new), tone: '', hint: '', title: '' },
-    { label: 'SHORTLISTED', value: fmtNumber(stats.shortlisted), tone: '', hint: '', title: '' },
-    { label: 'APPLIED', value: fmtNumber(stats.applied), tone: '', hint: '', title: '' },
+    { label: 'TOTAL', value: stats.total, decimals: 0, tone: '', title: '', hintValue: undefined },
+    { label: 'NEW', value: stats.new, decimals: 0, tone: '', title: '', hintValue: undefined },
+    {
+      label: 'SHORTLISTED',
+      value: stats.shortlisted,
+      decimals: 0,
+      tone: '',
+      title: '',
+      hintValue: undefined,
+    },
+    { label: 'APPLIED', value: stats.applied, decimals: 0, tone: '', title: '', hintValue: undefined },
     {
       label: 'IN VIEW',
-      value: fmtNumber(state.viewCount),
+      value: state.viewCount,
+      decimals: 0,
       tone: '',
-      hint: `OF ${fmtNumber(stats.total)}`,
+      hintValue: stats.total,
       title: 'Jobs matching the current list filters',
     },
     {
       label: 'AVG SCORE',
-      value: stats.avg_score.toFixed(1),
+      value: stats.avg_score,
+      decimals: 1,
       tone: scoreTone(stats.avg_score),
-      hint: '',
-      title: '',
+      title: 'Average score of active jobs (excludes filtered out/dismissed)',
+      hintValue: undefined,
     },
   ];
 });
@@ -50,12 +60,12 @@ const items = computed(() => {
           'mt-1.5 block font-mono text-2xl font-bold tracking-[-0.02em] tabular max-[900px]:text-xl',
           item.tone,
         ]"
-        >{{ item.value }}</b
+        ><AnimatedNumber :value="item.value" :decimals="item.decimals" /></b
       >
       <span
-        v-if="item.hint"
+        v-if="item.hintValue !== undefined"
         class="mt-0.5 block font-mono text-[8.5px] uppercase tracking-[0.08em] text-dim"
-        >{{ item.hint }}</span
+        >OF <AnimatedNumber :value="item.hintValue" /></span
       >
       <BarcodeMark
         :seed="`stat:${item.label.toLowerCase().replace(' ', '-')}`"

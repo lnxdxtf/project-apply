@@ -4,10 +4,10 @@ pub mod terms;
 pub mod jsonld;
 pub mod search;
 
-use std::collections::BTreeMap;
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
 use futures::stream::StreamExt;
@@ -17,7 +17,9 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::AppState;
 use crate::db::Db;
 use crate::error::AppResult;
-use crate::models::{Job, LogEntry, NormalizedJob, RunSummary, SourceSummary, WorkerStatus};
+use crate::models::{
+    Job, LogEntry, NormalizedJob, RunSummary, SourceLogEntry, SourceSummary, WorkerStatus,
+};
 use crate::score::{apply_filters, score_job};
 
 pub struct WorkerManager {
@@ -149,6 +151,7 @@ pub async fn run_cycle(app: AppHandle, state: Arc<AppState>, trigger: String) ->
         return Ok(());
     }
 
+    let _ = app.emit("worker-status", ());
     let result = run_cycle_inner(&app, &state, &trigger).await;
     state.worker.running.store(false, Ordering::SeqCst);
 
@@ -255,20 +258,23 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
         status: "ok".into(),
         ..Default::default()
     };
+    *lock(&state.worker.last_summary) = Some(summary.clone());
 
     let mut stream = futures::stream::iter(planned)
         .map(|(_, kind)| fetch_source(client.clone(), kind, limit))
         .buffer_unordered(8);
 
-    let mut fetched_by_label: BTreeMap<String, u32> = BTreeMap::new();
-    let mut all_jobs: Vec<NormalizedJob> = Vec::new();
+    let mut seen: HashSet<(String, String)> = HashSet::new();
+    let mut last_live = Instant::now()
+        .checked_sub(Duration::from_secs(5))
+        .unwrap_or_else(Instant::now);
+    let mut notifiable: Vec<Job> = Vec::new();
 
     while let Some((label, result)) = stream.next().await {
         match result {
             Ok(mut jobs) => {
                 clear_source_cooldown(db, &label);
                 let fetched = jobs.len() as u32;
-                fetched_by_label.insert(label.clone(), fetched);
                 summary.fetched += fetched;
                 log_run(
                     app,
@@ -282,7 +288,112 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
                 for job in jobs.iter_mut() {
                     job.collected_from = Some(label.clone());
                 }
-                all_jobs.extend(jobs);
+
+                let jobs = sources::dedupe(jobs);
+                let mut inserted = 0u32;
+                let mut updated = 0u32;
+                let mut filtered = 0u32;
+                let mut duplicates = 0u32;
+
+                for job in jobs {
+                    let key = (
+                        job.company.trim().to_lowercase(),
+                        sources::normalize_title(&job.title),
+                    );
+                    if !seen.insert(key) {
+                        duplicates += 1;
+                        continue;
+                    }
+                    match persist_job(db, job, profile.as_ref(), &settings) {
+                        Ok(PersistOutcome::Dropped) => filtered += 1,
+                        Ok(PersistOutcome::Saved {
+                            inserted: is_new,
+                            filtered: is_filtered,
+                            job,
+                        }) => {
+                            if is_new {
+                                inserted += 1;
+                                if !is_filtered {
+                                    notifiable.push(job);
+                                }
+                            } else {
+                                updated += 1;
+                            }
+                            if is_filtered {
+                                filtered += 1;
+                            }
+                        }
+                        Err(err) => {
+                            summary.errors += 1;
+                            log(
+                                app,
+                                db,
+                                "error",
+                                "worker",
+                                format!("failed to save job: {err}"),
+                                None,
+                            );
+                        }
+                    }
+
+                    // Stream partial progress while a large pack is being saved.
+                    if last_live.elapsed() >= Duration::from_millis(1000) {
+                        *lock(&state.worker.last_summary) = Some(summary.clone());
+                        let _ = app.emit("worker-progress", &summary);
+                        last_live = Instant::now();
+                    }
+                }
+
+                summary.inserted += inserted;
+                summary.updated += updated;
+                summary.filtered_out += filtered;
+                summary.sources.push(SourceSummary {
+                    source: label.clone(),
+                    ok: true,
+                    fetched,
+                    error: None,
+                });
+
+                let entry = SourceLogEntry {
+                    source: label.clone(),
+                    fetched,
+                    inserted,
+                    updated,
+                    filtered,
+                    ok: true,
+                    error: None,
+                    at: Utc::now().to_rfc3339(),
+                };
+                let _ = app.emit("worker-source", &entry);
+                *lock(&state.worker.last_summary) = Some(summary.clone());
+                let _ = app.emit("worker-progress", &summary);
+                if inserted + updated > 0 {
+                    let _ = app.emit("jobs-updated", ());
+                }
+
+                let mut parts = vec![format!("{fetched} job(s) read")];
+                if inserted > 0 {
+                    parts.push(format!("{inserted} discovered"));
+                }
+                if updated > 0 {
+                    parts.push(format!("{updated} known"));
+                }
+                if filtered > 0 {
+                    parts.push(format!("{filtered} filtered"));
+                }
+                log_run(app, db, run_id, "ok", &label, parts.join(" · "), None);
+
+                if duplicates > 0 {
+                    log_run(
+                        app,
+                        db,
+                        run_id,
+                        "ok",
+                        "dedupe",
+                        format!("{duplicates} duplicate posting(s) skipped across sources"),
+                        None,
+                    );
+                }
             }
             Err(err) => {
                 let limited = rate_limited(&err);
@@ -297,6 +408,19 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
                     fetched: 0,
                     error: Some(err.clone()),
                 });
+                let entry = SourceLogEntry {
+                    source: label.clone(),
+                    fetched: 0,
+                    inserted: 0,
+                    updated: 0,
+                    filtered: 0,
+                    ok: false,
+                    error: Some(err.clone()),
+                    at: Utc::now().to_rfc3339(),
+                };
+                let _ = app.emit("worker-source", &entry);
+                *lock(&state.worker.last_summary) = Some(summary.clone());
+                let _ = app.emit("worker-progress", &summary);
                 log_run(
                     app,
                     db,
@@ -314,91 +438,24 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
         }
     }
 
-    let before_dedupe = all_jobs.len();
-    let jobs = sources::dedupe_all(all_jobs);
-    if jobs.len() < before_dedupe {
-        log_run(
-            app,
-            db,
-            run_id,
-            "ok",
-            "dedupe",
-            format!(
-                "{} duplicate posting(s) merged across sources",
-                before_dedupe - jobs.len()
-            ),
-            None,
-        );
-    }
-
-    let mut per_label: BTreeMap<String, (u32, u32, u32)> = BTreeMap::new();
-    let mut failed: u32 = 0;
-    let mut notifiable: Vec<Job> = Vec::new();
-
-    for normalized in jobs {
-        let label = normalized
-            .collected_from
-            .clone()
-            .unwrap_or_else(|| normalized.source.clone());
-        match persist_job(db, normalized, profile.as_ref(), &settings) {
-            Ok(outcome) => {
-                let entry = per_label.entry(label).or_default();
-                if outcome.filtered {
-                    entry.2 += 1;
-                }
-                if outcome.inserted {
-                    entry.0 += 1;
-                    if !outcome.filtered {
-                        notifiable.push(outcome.job);
-                    }
-                } else {
-                    entry.1 += 1;
-                }
-            }
-            Err(err) => {
-                failed += 1;
-                log(
-                    app,
-                    db,
-                    "error",
-                    "worker",
-                    format!("failed to save job: {err}"),
-                    None,
-                );
-            }
-        }
-    }
-    summary.errors += failed;
-
-    for (label, fetched) in fetched_by_label.iter() {
-        let (inserted, updated, filtered) = per_label.get(label).copied().unwrap_or((0, 0, 0));
-        summary.inserted += inserted;
-        summary.updated += updated;
-        summary.filtered_out += filtered;
-        summary.sources.push(SourceSummary {
-            source: label.clone(),
-            ok: true,
-            fetched: *fetched,
-            error: None,
-        });
-
-        let mut parts = vec![format!("{fetched} job(s) read")];
-        if inserted > 0 {
-            parts.push(format!("{inserted} discovered"));
-        }
-        if updated > 0 {
-            parts.push(format!("{updated} known"));
-        }
-        if filtered > 0 {
-            parts.push(format!("{filtered} filtered"));
-        }
-        log_run(app, db, run_id, "ok", label, parts.join(" · "), None);
-    }
-
     let finished_at = Utc::now().to_rfc3339();
     summary.finished_at = Some(finished_at.clone());
     if summary.errors > 0 && summary.fetched == 0 {
         summary.status = "error".into();
+    }
+
+    if let Ok(removed) = db.purge_outside_search_terms() {
+        if removed > 0 {
+            log_run(
+                app,
+                db,
+                run_id,
+                "ok",
+                "dedupe",
+                format!("{removed} stored job(s) dropped outside the current search terms"),
+                None,
+            );
+        }
     }
 
     db.finish_run(&summary)?;
@@ -564,6 +621,7 @@ pub async fn run_discovery(app: AppHandle, state: Arc<AppState>) -> AppResult<()
         return Ok(());
     }
 
+    let _ = app.emit("worker-status", ());
     let result = run_discovery_inner(&app, &state).await;
     state.worker.running.store(false, Ordering::SeqCst);
     if let Err(err) = &result {
@@ -629,20 +687,30 @@ async fn run_discovery_inner(app: &AppHandle, state: &Arc<AppState>) -> AppResul
             summary.fetched = found;
             for normalized in jobs {
                 match persist_job(db, normalized, profile.as_ref(), &settings) {
-                    Ok(outcome) => {
-                        if outcome.inserted {
+                    Ok(PersistOutcome::Dropped) => summary.filtered_out += 1,
+                    Ok(PersistOutcome::Saved {
+                        inserted,
+                        filtered,
+                        job,
+                    }) => {
+                        if inserted {
                             summary.inserted += 1;
-                            if !outcome.filtered {
-                                notifiable.push(outcome.job);
+                            if !filtered {
+                                notifiable.push(job);
                             }
                         } else {
                             summary.updated += 1;
                         }
-                        if outcome.filtered {
+                        if filtered {
                             summary.filtered_out += 1;
                         }
                     }
                     Err(_) => summary.errors += 1,
+                }
+                if summary.inserted % 25 == 0 && summary.inserted > 0 {
+                    *lock(&state.worker.last_summary) = Some(summary.clone());
+                    let _ = app.emit("worker-progress", &summary);
+                    let _ = app.emit("jobs-updated", ());
                 }
             }
             log_run(
@@ -1032,10 +1100,13 @@ fn daily_cap_hit(today: &str, stored_date: Option<&str>, count: u32, max: u32) -
     max > 0 && stored_date == Some(today) && count >= max
 }
 
-struct PersistOutcome {
-    inserted: bool,
-    filtered: bool,
-    job: Job,
+enum PersistOutcome {
+    Dropped,
+    Saved {
+        inserted: bool,
+        filtered: bool,
+        job: Job,
+    },
 }
 
 fn persist_job(
@@ -1051,6 +1122,12 @@ fn persist_job(
             "score {:.1} below the configured minimum ({:.1})",
             breakdown.total, settings.filters.min_score
         ));
+    }
+    if reasons
+        .iter()
+        .any(|reason| reason == crate::score::OUTSIDE_SEARCH_TERMS)
+    {
+        return Ok(PersistOutcome::Dropped);
     }
     let filtered = !reasons.is_empty();
     let status = if filtered { "filtered_out" } else { "new" };
@@ -1081,7 +1158,7 @@ fn persist_job(
     };
 
     let inserted = db.upsert_job(&job)?;
-    Ok(PersistOutcome {
+    Ok(PersistOutcome::Saved {
         inserted,
         filtered,
         job,

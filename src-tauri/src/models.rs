@@ -41,6 +41,12 @@ pub struct ScoreBreakdown {
     /// Raw share of `role_skills` covered by the resume (0..1), used by the UI.
     #[serde(default)]
     pub coverage: f32,
+    /// Number of skills the posting asks for.
+    #[serde(default)]
+    pub job_total: usize,
+    /// Number of skills on the resume.
+    #[serde(default)]
+    pub cv_total: usize,
     pub reasons: Vec<String>,
     #[serde(default)]
     pub no_profile: bool,
@@ -163,4 +169,17 @@ pub struct WorkerStatus {
     pub db_path: String,
     pub total_jobs: i64,
     pub total_logs: i64,
+}
+
+/// One source completion, streamed to the topbar mini log.
+#[derive(Debug, Clone, Serialize)]
+pub struct SourceLogEntry {
+    pub source: String,
+    pub fetched: u32,
+    pub inserted: u32,
+    pub updated: u32,
+    pub filtered: u32,
+    pub ok: bool,
+    pub error: Option<String>,
+    pub at: String,
 }

@@ -2,10 +2,11 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 
 import FilterBar from '../components/FilterBar.vue';
+import AnimatedNumber from '../components/AnimatedNumber.vue';
 import BarcodeMark from '../components/BarcodeMark.vue';
 import JobRow from '../components/JobRow.vue';
 import StatsStrip from '../components/StatsStrip.vue';
-import { fmtNumber, loadMoreJobs, markNewSinceSeen, runCycleNow, scoreTone, setView, state, timeAgo, toggleNewSince } from '../lib/store';
+import { loadMoreJobs, markNewSinceSeen, runCycleNow, scoreTone, setView, state, timeAgo, toggleNewSince } from '../lib/store';
 
 const jobs = computed(() => state.jobs);
 const stats = computed(() => state.stats);
@@ -80,8 +81,9 @@ watch(
         <div class="dk-eyebrow">PROJECT APPLY // INBOUND MANIFEST</div>
         <h1 class="dk-h1">OPEN<br />POSITIONS</h1>
         <p class="dk-sub" data-testid="jobs-subtitle">
-          {{ fmtNumber(stats?.total ?? 0) }} TRACKED · {{ fmtNumber(stats?.new ?? 0) }} NEW ·
-          {{ fmtNumber(stats?.shortlisted ?? 0) }} SHORTLISTED · UPDATED {{ lastRun }}
+          <AnimatedNumber :value="stats?.total ?? 0" /> TRACKED ·
+          <AnimatedNumber :value="stats?.new ?? 0" /> NEW ·
+          <AnimatedNumber :value="stats?.shortlisted ?? 0" /> SHORTLISTED · UPDATED {{ lastRun }}
         </p>
         <BarcodeMark seed="view:jobs" testid="barcode" tone="text-white/15" class="mt-3" />
       </div>
@@ -92,7 +94,7 @@ watch(
           :class="scoreTone(stats?.avg_score ?? 0)"
           data-testid="avg-score"
         >
-          {{ (stats?.avg_score ?? 0).toFixed(1) }}<span class="text-[13px] tracking-normal text-dim">/10</span>
+          <AnimatedNumber :value="stats?.avg_score ?? 0" :decimals="1" /><span class="text-[13px] tracking-normal text-dim">/10</span>
         </div>
       </div>
     </div>
@@ -108,7 +110,7 @@ watch(
     >
       <span class="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.1em] text-lime">
         <span class="pulse-dot" aria-hidden="true"></span>
-        +{{ fmtNumber(state.newSinceCount) }} ROLES DISCOVERED SINCE YOUR LAST VISIT
+        +<AnimatedNumber :value="state.newSinceCount" /> ROLES DISCOVERED SINCE YOUR LAST VISIT
         <BarcodeMark seed="banner:new-since" testid="barcode" tone="text-lime/40" class="max-[900px]:hidden" />
       </span>
       <span class="flex gap-2">
@@ -167,13 +169,13 @@ watch(
       class="m-0 py-3 text-center font-mono text-[9px] uppercase tracking-[0.14em] text-dim"
       data-testid="list-end"
     >
-      END OF LIST · {{ fmtNumber(jobs.length) }} ROLES
+      END OF LIST · <AnimatedNumber :value="jobs.length" /> ROLES
     </p>
 
     <div
       class="flex items-center justify-between gap-4 border-t border-white/8 py-4 font-mono text-[9.5px] uppercase tracking-[0.14em] text-dim max-[900px]:flex-col max-[900px]:items-start"
     >
-      <span>{{ fmtNumber(jobs.length) }} LOADED OF {{ fmtNumber(state.viewCount) }} · SORT: {{ sortLabel }}</span>
+      <span><AnimatedNumber :value="jobs.length" /> LOADED OF <AnimatedNumber :value="state.viewCount" /> · SORT: {{ sortLabel }}</span>
       <span>RUN #{{ runId }} · {{ lastRun }} · LOCAL DB</span>
     </div>
   </section>
