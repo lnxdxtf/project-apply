@@ -198,24 +198,33 @@ fn skills_from_section(text: &str, headings: &[&str], limit: usize) -> Vec<Strin
         if trimmed.is_empty() {
             continue;
         }
-        let Some(key) = heading_key(trimmed) else {
-            continue;
-        };
+
         if !in_section {
+            // Headings can carry the list on the same line: "Skills: Rust, SQL".
+            let (head, rest) = trimmed.split_once(':').unwrap_or((trimmed, ""));
+            let Some(key) = heading_key(head) else {
+                continue;
+            };
             if is_heading(&key, headings) {
                 in_section = true;
-                if let Some((_, rest)) = trimmed.split_once(':') {
-                    for item in split_items(rest) {
-                        if let Some(item) = clean_item(&item) {
-                            push_unique(&mut out, item);
+                for item in split_items(rest) {
+                    if let Some(item) = clean_item(&item) {
+                        push_unique(&mut out, item);
+                        if out.len() >= limit {
+                            return out;
                         }
                     }
                 }
             }
             continue;
         }
-        if is_heading(&key, SECTION_STOP_HEADINGS) {
-            break;
+
+        // Stop only on a short heading line; long requirement/skill lines are content.
+        let (head, _) = trimmed.split_once(':').unwrap_or((trimmed, ""));
+        if let Some(key) = heading_key(head) {
+            if is_heading(&key, SECTION_STOP_HEADINGS) {
+                break;
+            }
         }
         for item in split_items(trimmed) {
             if let Some(item) = clean_item(&item) {
@@ -405,6 +414,41 @@ mod tests {
 
     fn has(hits: &[String], skill: &str) -> bool {
         hits.iter().any(|hit| hit == skill)
+    }
+
+    #[test]
+    fn long_skill_lines_are_not_skipped() {
+        let cv = "Gabriel Michaliszen\nFullstack Software Engineer\n\nSkills\n\nJavaScript, TypeScript, Node, Jest, NestJS, Hono, drizzle, BullMQ, Rust, cargo test, Tokio, Axum,\nsea-orm, MySQL, ClickHouse, Redis, Vue, Tailwind, Tauri, Docker, AWS, Github Actions, git, TDD,\nDesign Patterns.\n\nExperience\nFullstack Software Engineer at Pharol Tech";
+        let hits = detect_skills(cv);
+        for skill in [
+            "JavaScript",
+            "TypeScript",
+            "Node",
+            "Rust",
+            "Docker",
+            "AWS",
+            "Design Patterns",
+        ] {
+            assert!(has(&hits, skill), "missing {skill} in {hits:?}");
+        }
+        assert!(hits.len() >= 20, "only {} skills: {hits:?}", hits.len());
+    }
+
+    #[test]
+    fn long_requirement_lines_are_not_skipped() {
+        let job = "Requirements\n- Experience with JavaScript, TypeScript, Node, Rust, Docker, AWS, Redis, SQL and testing\nResponsibilities\nShip code";
+        let hits = job_skills(job);
+        for skill in [
+            "JavaScript",
+            "TypeScript",
+            "Node",
+            "Rust",
+            "Docker",
+            "AWS",
+            "Redis",
+        ] {
+            assert!(has(&hits, skill), "missing {skill} in {hits:?}");
+        }
     }
 
     #[test]
