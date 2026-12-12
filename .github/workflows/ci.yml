@@ -13,7 +13,9 @@ concurrency:
 jobs:
   rust:
     name: Rust (fmt, clippy, test, audit)
-    runs-on: ubuntu-latest
+    # The app ships for Windows and depends on the Windows keychain/Tauri
+    # toolchain, so run the Rust checks on the same OS users run.
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
 
