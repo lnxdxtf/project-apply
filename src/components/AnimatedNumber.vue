@@ -6,8 +6,9 @@ const props = withDefaults(
     value: number;
     decimals?: number;
     duration?: number;
+    animate?: boolean;
   }>(),
-  { decimals: 0, duration: 400 }
+  { decimals: 0, duration: 400, animate: true }
 );
 
 const display = ref(Number.isFinite(props.value) ? props.value : 0);
@@ -43,7 +44,14 @@ function animate(to: number) {
 
 watch(
   () => props.value,
-  (value) => animate(value)
+  (value) => {
+    if (!props.animate) {
+      cancelAnimationFrame(frame);
+      display.value = Number.isFinite(value) ? value : 0;
+      return;
+    }
+    animate(value);
+  }
 );
 
 onBeforeUnmount(() => cancelAnimationFrame(frame));

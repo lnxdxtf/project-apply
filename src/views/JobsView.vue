@@ -147,7 +147,12 @@ watch(
     </div>
 
     <div v-else class="border-t border-white/8" data-testid="job-list">
-      <JobRow v-for="job in jobs" :key="job.id" :job="job" />
+      <JobRow
+        v-for="job in jobs"
+        :key="job.id"
+        v-memo="[job.id, job.score, job.status, job.match_data]"
+        :job="job"
+      />
     </div>
 
     <div ref="sentinel" class="h-px w-full" aria-hidden="true"></div>

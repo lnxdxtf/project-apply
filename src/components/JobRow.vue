@@ -250,7 +250,7 @@ function onToggle(event: Event) {
 
 <template>
   <details
-    class="group border-b border-white/8 open:shadow-[inset_2px_0_0_var(--color-lime)]"
+    class="group border-b border-white/8 [content-visibility:auto] [contain-intrinsic-size:120px] open:shadow-[inset_2px_0_0_var(--color-lime)]"
     name="jobs"
     :open="state.openJobId === job.id"
     :data-testid="`job-row-${job.id}`"
@@ -316,13 +316,14 @@ function onToggle(event: Event) {
             >
             <span aria-hidden="true">·</span>
             <span
-              ><AnimatedNumber :value="matchedSkills.length" />/<AnimatedNumber
+              ><AnimatedNumber :value="matchedSkills.length" :animate="false" />/<AnimatedNumber
                 :value="jobTotal"
+                :animate="false"
               />
               MATCHED</span
             >
             <span aria-hidden="true">·</span>
-            <span><AnimatedNumber :value="gapSkills.length" /> GAPS</span>
+            <span><AnimatedNumber :value="gapSkills.length" :animate="false" /> GAPS</span>
           </span>
         </span>
       </span>
@@ -442,14 +443,14 @@ function onToggle(event: Event) {
               <i :style="{ width: `${coveragePct}%`, background: coverageColor }"></i>
             </span>
             <p class="mt-1 font-mono text-[9px] uppercase tracking-[0.06em] text-dim">
-              <AnimatedNumber :value="matchedSkills.length" /> OF
-              <AnimatedNumber :value="jobTotal" /> REQUESTED SKILLS ON YOUR CV
+              <AnimatedNumber :value="matchedSkills.length" :animate="false" /> OF
+              <AnimatedNumber :value="jobTotal" :animate="false" /> REQUESTED SKILLS ON YOUR CV
             </p>
           </template>
 
           <template v-if="matchedSkills.length">
             <div class="dk-lbl mt-[18px]">
-              MATCHED · <AnimatedNumber :value="matchedSkills.length" />
+              MATCHED · <AnimatedNumber :value="matchedSkills.length" :animate="false" />
             </div>
             <p class="mt-1 font-mono text-[9px] uppercase tracking-[0.06em] text-dim">
               IN THE POSTING AND ON YOUR CV
@@ -468,7 +469,7 @@ function onToggle(event: Event) {
           </template>
 
           <template v-if="gapSkills.length">
-            <div class="dk-lbl mt-4">GAPS · <AnimatedNumber :value="gapSkills.length" /></div>
+            <div class="dk-lbl mt-4">GAPS · <AnimatedNumber :value="gapSkills.length" :animate="false" /></div>
             <p class="mt-1 font-mono text-[9px] uppercase tracking-[0.06em] text-dim">
               MENTIONED IN THE POSTING, NOT ON YOUR CV
             </p>
@@ -480,7 +481,7 @@ function onToggle(event: Event) {
 
           <template v-if="otherSkills.length">
             <div class="dk-lbl mt-4">
-              YOUR OTHER SKILLS · <AnimatedNumber :value="otherSkills.length" />
+              YOUR OTHER SKILLS · <AnimatedNumber :value="otherSkills.length" :animate="false" />
             </div>
             <p class="mt-1 font-mono text-[9px] uppercase tracking-[0.06em] text-dim">
               ON YOUR CV, NOT MENTIONED IN THE POSTING
