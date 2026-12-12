@@ -13,6 +13,11 @@ const props = withDefaults(
 const display = ref(Number.isFinite(props.value) ? props.value : 0);
 let frame = 0;
 
+const formatter = new Intl.NumberFormat('en-US', {
+  minimumFractionDigits: props.decimals,
+  maximumFractionDigits: props.decimals,
+});
+
 const reducedMotion =
   typeof window !== 'undefined' &&
   window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -43,12 +48,7 @@ watch(
 
 onBeforeUnmount(() => cancelAnimationFrame(frame));
 
-const formatted = computed(() =>
-  new Intl.NumberFormat('en-US', {
-    minimumFractionDigits: props.decimals,
-    maximumFractionDigits: props.decimals,
-  }).format(display.value)
-);
+const formatted = computed(() => formatter.format(display.value));
 </script>
 
 <template>

@@ -182,7 +182,8 @@ O indicador `AUTO-SAVE / SAVING… / SAVED` confirma. Mudanças que afetam vagas
 salvam sem rescore. No Profile, edições de contato não rescoram; skills/senioridade/raw text
 rescoram. O `RESET` recarrega o último estado salvo. **RESET SETTINGS** (Maintenance) volta tudo
 ao padrão dev-fullstack, mantém as vagas, reativa os 62 presets e recalcula — a chave SerpAPI
-fica no keychain e não é tocada.
+fica no keychain e não é tocada. Se o worker estiver rodando, o rescore entra numa fila e roda
+assim que o ciclo terminar.
 
 ## Logs
 
@@ -215,6 +216,28 @@ O terminal agrupa as mensagens **por rodada do worker**:
 Em **Settings → 08 DANGER ZONE**: apagar todas as vagas (exige digitar `DELETE`) e limpar o
 histórico de logs. Perfil e configurações são preservados. Ao limpar vagas/logs, os totais do
 WorkerCard e da página Logs zeram na hora.
+
+Em **Settings → 07 MAINTENANCE**, **PURGE OUTSIDE TERMS** (digite `PURGE`) remove apenas as
+vagas rejeitadas por `outside search terms`, preservando `applied`/`shortlisted`/`dismissed`.
+Esse purge não roda automaticamente em autosave, boot ou ciclo.
+
+## Segurança
+
+- **Links de vaga:** só `http`/`https`; `file:`, `javascript:`, `data:` e URLs com credenciais
+  são rejeitados pelo backend antes de chamar o opener do sistema.
+- **CSP:** `tauri.conf.json` tem CSP restritiva em produção e `devCsp` separada para o Farm/HMR.
+- **CV:** o import valida existência, extensão `.pdf`, tamanho máximo de 25 MB e canonicaliza o
+  caminho.
+- **Boards:** slugs seguem `^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$`; `/`, `?`, `%` e espaços são
+  rejeitados antes de entrar na URL do provider.
+- **SerpAPI:** a chave fica no keychain do Windows, nunca no SQLite; erros de rede não incluem a
+  URL com `api_key`.
+- **Rescore:** settings/profile salvam na hora, mas o rescore espera o ciclo terminar (fila)
+  para não misturar regras antigas com novas.
+- **Auditoria:** `bun audit` está limpo para runtime (advisories restantes são dev-only);
+  `cargo audit` pode ser rodado com `cargo install cargo-audit && cargo audit`.
+- **Distribuição:** o app não tem auto-update nem code signing configurados; o instalador NSIS
+  é manual.
 
 ## Bandeja, autostart e notificações
 

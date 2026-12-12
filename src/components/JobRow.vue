@@ -1,7 +1,7 @@
 ﻿<script setup lang="ts">
 import { computed } from 'vue';
 
-import { openJob, scoreBand, setView, timeAgo, updateJobStatus } from '../lib/store';
+import { openJob, scoreBand, setOpenJob, setView, state, timeAgo, updateJobStatus } from '../lib/store';
 import type { Job } from '../lib/types';
 import AnimatedNumber from './AnimatedNumber.vue';
 import BarcodeMark from './BarcodeMark.vue';
@@ -239,13 +239,22 @@ const statusDetailClass = computed(() => {
 function restore() {
   void updateJobStatus(props.job, 'new');
 }
+
+function onToggle(event: Event) {
+  const element = event.currentTarget as HTMLDetailsElement | null;
+  if (!element) return;
+  if (element.open) setOpenJob(props.job.id);
+  else if (state.openJobId === props.job.id) setOpenJob(null);
+}
 </script>
 
 <template>
   <details
     class="group border-b border-white/8 open:shadow-[inset_2px_0_0_var(--color-lime)]"
     name="jobs"
+    :open="state.openJobId === job.id"
     :data-testid="`job-row-${job.id}`"
+    @toggle="onToggle"
   >
     <summary
       class="dk-sum relative max-[900px]:grid-cols-[48px_minmax(0,1fr)_14px] max-[900px]:gap-3"

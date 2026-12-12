@@ -62,6 +62,7 @@ export const state = reactive({
   newSinceCount: 0,
   sourceLog: [] as SourceLogEntry[],
   liveDirty: false,
+  openJobId: null as string | null,
   loadingMore: false,
   loadedAll: false,
   logLevel: 'all',
@@ -73,6 +74,7 @@ const demo = reactive(createDemo());
 const demoRestored = !IS_TAURI ? restoreDemo(demo) : false;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 const unlisteners: UnlistenFn[] = [];
+let initialized = false;
 
 export function notify(kind: Toast['kind'], text: string) {
   state.toast = { kind, text };
@@ -93,10 +95,20 @@ export function setView(view: ViewKey) {
   }
 }
 
+export function setOpenJob(id: string | null) {
+  state.openJobId = id;
+}
+
 // ------------------------------------------------------------------ refresh
 
 const PAGE_SIZE = 50;
 let jobsVersion = 0;
+
+function keepOpenJob(jobs: Job[]) {
+  if (state.openJobId && !jobs.some((job) => job.id === state.openJobId)) {
+    state.openJobId = null;
+  }
+}
 
 export async function refreshJobs() {
   const version = ++jobsVersion;
@@ -110,6 +122,7 @@ export async function refreshJobs() {
     const page = demoListJobs(demo, { ...state.query, limit: PAGE_SIZE, offset: 0 });
     state.viewCount = all.length;
     state.jobs = page;
+    keepOpenJob(page);
     state.loadedAll = page.length >= state.viewCount;
     return;
   }
@@ -118,6 +131,7 @@ export async function refreshJobs() {
   const [jobs, count] = await Promise.all([api.getJobs(query), api.countJobs(query)]);
   if (version !== jobsVersion) return;
   state.jobs = jobs;
+  keepOpenJob(jobs);
   state.viewCount = count;
   state.loadedAll = jobs.length >= count;
 }
@@ -792,6 +806,8 @@ async function runLiveRefresh() {
 }
 
 export async function init() {
+  if (initialized) return;
+  initialized = true;
   if (!IS_TAURI) {
     state.newSinceAt = demo.lastVisitAt;
     // Keep demo statuses consistent with the restored settings (e.g. remote-only default).
