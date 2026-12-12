@@ -56,7 +56,7 @@ pub const JOB_SKILLS: &[(&str, &[&str])] = &[
     ("CSS", &["css", "css3"]),
     ("Vite", &["vite"]),
     ("Webpack", &["webpack"]),
-    ("Farm", &["farm", "farmfe"]),
+    ("Farm", &["farmfe"]),
     ("Redux", &["redux"]),
     ("Pinia", &["pinia"]),
     ("Storybook", &["storybook"]),
@@ -182,7 +182,14 @@ pub const JOB_SKILLS: &[(&str, &[&str])] = &[
     ("OpenAI", &["openai", "gpt-4", "gpt4", "chatgpt"]),
     ("Anthropic", &["anthropic", "claude"]),
     ("Hugging Face", &["hugging face", "huggingface"]),
-    ("RAG", &["rag", "retrieval augmented generation"]),
+    (
+        "RAG",
+        &[
+            "retrieval augmented generation",
+            "rag pipeline",
+            "rag system",
+        ],
+    ),
     (
         "Vector Databases",
         &[
@@ -222,14 +229,14 @@ pub const JOB_SKILLS: &[(&str, &[&str])] = &[
     ("Clean Architecture", &["clean architecture"]),
     ("SOLID", &["solid"]),
     ("DDD", &["domain driven design", "ddd"]),
-    ("BFF", &["bff", "backend for frontend"]),
+    ("BFF", &["backend for frontend", "bff layer", "bff service"]),
     ("Serverless", &["serverless"]),
     ("Event-driven", &["event-driven", "event driven"]),
     ("i18n", &["i18n", "internationalization", "localization"]),
     ("Microservices", &["microservice", "microservices"]),
     ("Monorepo", &["monorepo"]),
     ("Turborepo", &["turborepo"]),
-    ("Nx", &["nx"]),
+    ("Nx", &["nx monorepo", "nx workspace", "nrwl nx"]),
     ("Agile", &["agile"]),
     ("Scrum", &["scrum"]),
     ("Kanban", &["kanban"]),
@@ -248,7 +255,7 @@ struct Scanner {
 
 /// Short canonical names that are common English words. Only their aliases are
 /// scanned, so "go above" or "the rest" do not become Go/REST gaps.
-const WEAK_CANONICAL: &[&str] = &["Go", "REST", "Spark"];
+const WEAK_CANONICAL: &[&str] = &["Go", "REST", "Spark", "Base", "Farm", "RAG", "BFF", "Nx"];
 
 fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
@@ -416,5 +423,24 @@ mod tests {
         assert!(!has(&hits, "Go"), "{hits:?}");
         assert!(!has(&hits, "Rust"), "{hits:?}");
         assert!(!has(&hits, "Java"), "{hits:?}");
+    }
+
+    #[test]
+    fn weak_canonical_terms_do_not_match_prose() {
+        let hits = extract(
+            "Based in Brazil. Base salary. Our server farm. The rest of the team. \
+             A rag. Bff. Nx.",
+        );
+        for skill in ["Base", "Farm", "REST", "RAG", "BFF", "Nx"] {
+            assert!(!has(&hits, skill), "{skill} false positive: {hits:?}");
+        }
+
+        let hits = extract(
+            "Base chain, farmfe, retrieval augmented generation, \
+             backend for frontend, nx monorepo",
+        );
+        for skill in ["Base", "Farm", "RAG", "BFF", "Nx"] {
+            assert!(has(&hits, skill), "missing {skill} in {hits:?}");
+        }
     }
 }

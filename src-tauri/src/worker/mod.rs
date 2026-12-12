@@ -610,13 +610,13 @@ fn run_pending_rescore(app: &AppHandle, state: &Arc<AppState>) {
     let settings = state.db.get_settings().unwrap_or_default();
     let profile = state.db.get_profile().unwrap_or(None);
     match crate::commands::rescore_existing(&state.db, profile.as_ref(), &settings) {
-        Ok(changed) => {
+        Ok(outcome) => {
             log(
                 app,
                 &state.db,
                 "success",
                 "worker",
-                format!("{changed} job(s) rescored after the cycle (queued request)"),
+                format!("{} after the cycle (queued request)", outcome.summary()),
                 None,
             );
             let _ = app.emit("jobs-updated", ());
@@ -1188,6 +1188,22 @@ fn persist_job(
         applied_at: None,
         notes: None,
     };
+
+    if let Some(existing) = db.find_job_id_by_company_title(&job.company, &job.title)? {
+        if existing != job.id {
+            db.merge_job_details(
+                &existing,
+                job.location.as_deref(),
+                job.salary.as_deref(),
+                job.description.as_deref(),
+            )?;
+            return Ok(PersistOutcome::Saved {
+                inserted: false,
+                filtered: false,
+                job,
+            });
+        }
+    }
 
     let inserted = db.upsert_job(&job)?;
     Ok(PersistOutcome::Saved {

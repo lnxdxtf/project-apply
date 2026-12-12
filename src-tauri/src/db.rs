@@ -108,6 +108,8 @@ impl Db {
             CREATE INDEX IF NOT EXISTS idx_jobs_score ON jobs(score DESC);
             CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status);
             CREATE INDEX IF NOT EXISTS idx_jobs_seen ON jobs(last_seen_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_jobs_company_title
+                ON jobs(company COLLATE NOCASE, title COLLATE NOCASE);
 
             CREATE TABLE IF NOT EXISTS logs (
                 id      INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -408,6 +410,50 @@ impl Db {
             )?;
             Ok(true)
         }
+    }
+
+    /// Finds a stored row with the same company/title (case-insensitive), used
+    /// to deduplicate the same role arriving from different sources/cycles.
+    pub fn find_job_id_by_company_title(
+        &self,
+        company: &str,
+        title: &str,
+    ) -> AppResult<Option<String>> {
+        let conn = self.lock()?;
+        let id: Option<String> = conn
+            .query_row(
+                "SELECT id FROM jobs
+                 WHERE company = ?1 COLLATE NOCASE AND title = ?2 COLLATE NOCASE
+                 LIMIT 1",
+                params![company.trim(), title.trim()],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(id)
+    }
+
+    /// Fills null/empty fields on an existing duplicate without overwriting
+    /// data that the first source already provided.
+    pub fn merge_job_details(
+        &self,
+        id: &str,
+        location: Option<&str>,
+        salary: Option<&str>,
+        description: Option<&str>,
+    ) -> AppResult<()> {
+        let conn = self.lock()?;
+        conn.execute(
+            "UPDATE jobs SET
+                location = COALESCE(NULLIF(location, ''), ?2),
+                salary = COALESCE(NULLIF(salary, ''), ?3),
+                description = CASE
+                    WHEN description IS NULL OR description = '' THEN ?4
+                    ELSE description
+                END
+             WHERE id = ?1",
+            params![id, location, salary, description],
+        )?;
+        Ok(())
     }
 
     /// WHERE clause shared by `list_jobs` and `count_jobs` (keeps pagination
@@ -1027,6 +1073,32 @@ mod tests {
         assert!(db.get_job("outside").unwrap().is_none());
         assert!(db.get_job("applied").unwrap().is_some());
         assert!(db.get_job("kept").unwrap().is_some());
+
+        drop(db);
+        cleanup(&path);
+    }
+
+    #[test]
+    fn company_title_dedupe_and_merge() {
+        let (db, path) = temp_db("dedupe");
+        let mut first = sample_job("first", 5.0, true);
+        first.company = "Acme".into();
+        first.title = "Engineer".into();
+        first.description = None;
+        first.salary = None;
+        db.upsert_job(&first).unwrap();
+
+        assert_eq!(
+            db.find_job_id_by_company_title("acme", "engineer").unwrap(),
+            Some("first".to_string())
+        );
+
+        db.merge_job_details("first", Some("Remote"), Some("$100k"), Some("Rust"))
+            .unwrap();
+        let merged = db.get_job("first").unwrap().unwrap();
+        assert_eq!(merged.location.as_deref(), Some("Remote"));
+        assert_eq!(merged.salary.as_deref(), Some("$100k"));
+        assert_eq!(merged.description.as_deref(), Some("Rust"));
 
         drop(db);
         cleanup(&path);

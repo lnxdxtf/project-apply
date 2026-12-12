@@ -590,13 +590,20 @@ pub fn score_job(
     let (role, family) = role_score(profile, job);
     out.title = role;
     let tech_role = family.map(|family| family.is_tech()).unwrap_or(true);
+    // A one-skill posting should not be a 100% match. Require at least three
+    // requested skills for full coverage confidence.
+    let score_coverage = if job_total == 0 {
+        0.0
+    } else {
+        (matched.len() as f32 / job_total.max(3) as f32).min(1.0)
+    };
 
     // A dev role starts at a 25% floor; the rest comes from the requested-skill
     // coverage. Non-dev roles still need real coverage to score.
     let mut stack = if job_total == 0 {
         if tech_role { 0.5 } else { 0.0 }
     } else if tech_role {
-        0.25 + 0.75 * coverage
+        0.25 + 0.75 * score_coverage
     } else {
         coverage
     };
@@ -682,17 +689,6 @@ pub fn score_job(
             } else {
                 format!(" · {} gap(s)", out.gap_skills.len())
             }
-        ));
-    } else if !matched.is_empty() {
-        out.reasons.push(format!(
-            "{} CV skill(s) mentioned: {}",
-            matched.len(),
-            matched
-                .iter()
-                .take(8)
-                .cloned()
-                .collect::<Vec<_>>()
-                .join(", ")
         ));
     } else {
         out.reasons
@@ -819,6 +815,35 @@ mod tests {
         assert!(s.job_total > 5, "job_total={} {:?}", s.job_total, s);
         assert!(s.coverage < 0.35, "coverage={}", s.coverage);
         assert!(s.total < 6.0, "total={} stack={}", s.total, s.stack);
+    }
+
+    #[test]
+    fn one_skill_posting_is_not_a_perfect_match() {
+        let mut j = job();
+        j.title = "Software Engineer".into();
+        j.description = Some("Rust. Remote anywhere.".into());
+        let s = score_job(Some(&profile()), &j, &Scoring::default());
+        assert_eq!(s.job_total, 1, "{s:?}");
+        assert!(s.stack < 0.6, "stack={} {s:?}", s.stack);
+        assert!(s.total < 7.0, "total={} {s:?}", s.total);
+    }
+
+    #[test]
+    fn zero_skill_posting_uses_a_neutral_tech_stack() {
+        let mut j = job();
+        j.title = "Software Engineer".into();
+        j.description = Some("Build reliable things. Remote anywhere.".into());
+        let s = score_job(Some(&profile()), &j, &Scoring::default());
+        assert_eq!(s.job_total, 0, "{s:?}");
+        assert_eq!(s.stack, 0.5, "{s:?}");
+        assert!(s.gap_skills.is_empty(), "{s:?}");
+        assert!(s.total > 0.0, "{s:?}");
+        assert!(
+            s.reasons
+                .iter()
+                .any(|reason| reason.contains("no requested skill")),
+            "{s:?}"
+        );
     }
 
     #[test]

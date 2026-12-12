@@ -97,14 +97,14 @@ pub async fn update_settings(
     state.db.save_settings(&settings)?;
     crate::sync_autostart(&app, settings.system.autostart);
     let profile = state.db.get_profile()?;
-    let mut changed = 0u32;
+    let mut rescore: Option<RescoreOutcome> = None;
     let mut queued = false;
     if jobs_affected {
         if state.worker.is_running() {
             state.worker.request_rescore();
             queued = true;
         } else {
-            changed = rescore_existing(&state.db, profile.as_ref(), &settings)?;
+            rescore = Some(rescore_existing(&state.db, profile.as_ref(), &settings)?);
         }
     }
     worker::log(
@@ -114,8 +114,8 @@ pub async fn update_settings(
         "worker",
         if queued {
             "settings saved — rescore queued until the current cycle finishes".to_string()
-        } else if jobs_affected {
-            format!("settings saved — {changed} job(s) rescored with the new rules")
+        } else if let Some(outcome) = &rescore {
+            format!("settings saved — {}", outcome.summary())
         } else {
             "settings saved — no rescore needed".to_string()
         },
@@ -196,7 +196,7 @@ pub fn reset_settings(
     let _ = state.db.clear_meta_prefix("source_cooldown.");
     crate::sync_autostart(&app, settings.system.autostart);
     let profile = state.db.get_profile()?;
-    let rescored = rescore_existing(&state.db, profile.as_ref(), &settings)?;
+    let outcome = rescore_existing(&state.db, profile.as_ref(), &settings)?;
     let purged = state.db.purge_outside_search_terms().unwrap_or(0);
     worker::log(
         &app,
@@ -204,12 +204,16 @@ pub fn reset_settings(
         "warn",
         "settings",
         format!(
-            "settings reset to dev defaults — {rescored} job(s) rescored, {purged} outside-term job(s) purged"
+            "settings reset to dev defaults — {} · {purged} outside-term job(s) purged",
+            outcome.summary()
         ),
         None,
     );
     let _ = app.emit("jobs-updated", ());
-    Ok(ResetResult { settings, rescored })
+    Ok(ResetResult {
+        settings,
+        rescored: outcome.total,
+    })
 }
 
 // --------------------------------------------------------------- profile
@@ -325,14 +329,27 @@ pub async fn update_profile(
 #[tauri::command]
 pub async fn clear_profile(app: AppHandle, state: State<'_, Arc<AppState>>) -> AppResult<()> {
     state.db.clear_profile()?;
+    if state.worker.is_running() {
+        state.worker.request_rescore();
+        worker::log(
+            &app,
+            &state.db,
+            "info",
+            "profile",
+            "resume cleared — rescore queued until the current cycle finishes",
+            None,
+        );
+        let _ = app.emit("jobs-updated", ());
+        return Ok(());
+    }
     let settings = state.db.get_settings()?;
-    let changed = rescore_existing(&state.db, None, &settings)?;
+    let outcome = rescore_existing(&state.db, None, &settings)?;
     worker::log(
         &app,
         &state.db,
         "info",
         "profile",
-        format!("resume cleared - {changed} job(s) rescored neutral"),
+        format!("resume cleared - {}", outcome.summary()),
         None,
     );
     let _ = app.emit("jobs-updated", ());
@@ -550,17 +567,32 @@ pub async fn rescore_all(app: AppHandle, state: State<'_, Arc<AppState>>) -> App
     }
     let settings = state.db.get_settings()?;
     let profile = state.db.get_profile()?;
-    let changed = rescore_existing(&state.db, profile.as_ref(), &settings)?;
+    let outcome = rescore_existing(&state.db, profile.as_ref(), &settings)?;
     worker::log(
         &app,
         &state.db,
         "info",
         "worker",
-        format!("{changed} job(s) rescored with the current profile/filters"),
+        format!("{} with the current profile/filters", outcome.summary()),
         None,
     );
     let _ = app.emit("jobs-updated", ());
-    Ok(changed)
+    Ok(outcome.total)
+}
+
+pub(crate) struct RescoreOutcome {
+    pub total: u32,
+    pub moved_to_filtered: u32,
+    pub moved_to_new: u32,
+}
+
+impl RescoreOutcome {
+    pub fn summary(&self) -> String {
+        format!(
+            "{} job(s) rescored · {} moved to filtered · {} moved to new",
+            self.total, self.moved_to_filtered, self.moved_to_new
+        )
+    }
 }
 
 /// Recompute score/filter for every stored job. Used after the CV or the filters change
@@ -569,9 +601,11 @@ pub(crate) fn rescore_existing(
     db: &crate::db::Db,
     profile: Option<&Profile>,
     settings: &Settings,
-) -> AppResult<u32> {
+) -> AppResult<RescoreOutcome> {
     let jobs = db.all_jobs()?;
     let mut rows: Vec<crate::db::RescoreRow> = Vec::with_capacity(jobs.len());
+    let mut moved_to_filtered = 0u32;
+    let mut moved_to_new = 0u32;
     for job in jobs {
         let normalized = NormalizedJob {
             source: job.source.clone(),
@@ -594,13 +628,21 @@ pub(crate) fn rescore_existing(
                 breakdown.total, settings.filters.min_score
             ));
         }
-        let status = if matches!(job.status.as_str(), "applied" | "dismissed" | "shortlisted") {
-            job.status
+        let manual = matches!(job.status.as_str(), "applied" | "dismissed" | "shortlisted");
+        let status = if manual {
+            job.status.clone()
         } else if !reasons.is_empty() {
             "filtered_out".to_string()
         } else {
             "new".to_string()
         };
+        if !manual && job.status != status {
+            if status == "filtered_out" {
+                moved_to_filtered += 1;
+            } else if status == "new" {
+                moved_to_new += 1;
+            }
+        }
         rows.push(crate::db::RescoreRow {
             id: job.id,
             score: breakdown.total,
@@ -611,7 +653,11 @@ pub(crate) fn rescore_existing(
         });
     }
     db.apply_rescore(&rows)?;
-    Ok(rows.len() as u32)
+    Ok(RescoreOutcome {
+        total: rows.len() as u32,
+        moved_to_filtered,
+        moved_to_new,
+    })
 }
 
 fn rescore_after_profile(
@@ -632,13 +678,13 @@ fn rescore_after_profile(
         return Ok(());
     }
     let settings = state.db.get_settings()?;
-    let changed = rescore_existing(&state.db, Some(profile), &settings)?;
+    let outcome = rescore_existing(&state.db, Some(profile), &settings)?;
     worker::log(
         app,
         &state.db,
         "success",
         "profile",
-        format!("{changed} job(s) rescored with the new resume"),
+        format!("{} with the new resume", outcome.summary()),
         None,
     );
     let _ = app.emit("jobs-updated", ());
