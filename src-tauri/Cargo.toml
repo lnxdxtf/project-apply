@@ -1,6 +1,6 @@
 [package]
 name = "project-apply"
-version = "0.1.0"
+version = "0.1.1"
 description = "Local-first job discovery and matching desktop app"
 authors = ["Gabriel"]
 license = ""
