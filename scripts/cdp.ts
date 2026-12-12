@@ -115,7 +115,14 @@ export class Cdp {
       this.listeners.push(off);
       setTimeout(resolve, 15_000);
     });
-    await this.send('Page.navigate', { url });
+    // The first navigation on a cold headless browser can occasionally hang
+    // past the command timeout. Retry once before failing the smoke run.
+    try {
+      await this.send('Page.navigate', { url });
+    } catch {
+      await new Promise((r) => setTimeout(r, 1500));
+      await this.send('Page.navigate', { url });
+    }
     await loaded;
     await this.waitFor('document.readyState === "complete"');
   }
