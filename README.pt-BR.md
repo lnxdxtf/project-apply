@@ -22,6 +22,10 @@ Project Apply é um app desktop para Windows que coleta vagas de boards ATS e fe
 | **Configurações** | **Logs ao vivo** |
 | [![Configurações com fontes e termos de busca](docs/screenshots/04-settings-1440.png)](docs/screenshots/04-settings-1440.png) | [![Telemetria do worker e logs do ciclo](docs/screenshots/05-logs-1440.png)](docs/screenshots/05-logs-1440.png) |
 
+*Layout estreito (1024px):*
+
+[![Layout de vagas em 1024px](docs/screenshots/06-jobs-1024.png)](docs/screenshots/06-jobs-1024.png)
+
 ## Por quê
 
 Procurar vaga normalmente vira vinte abas, agregadores barulhentos e uma planilha. O Project Apply concentra o pipeline:
