@@ -4,7 +4,7 @@ import { computed, nextTick, reactive, ref, watch } from 'vue';
 import SettingsSection from '../components/SettingsSection.vue';
 import BarcodeMark from '../components/BarcodeMark.vue';
 
-import { clearJobs, clearLogs, detectCompany, previewSourceTerms, rescoreAll, resetSettings, runDiscovery, saveSettings, splitList, state, testNotification, clearSerpapiKey, saveSerpapiKey, serpapiKeyStatus, testSerpapiKey } from '../lib/store';
+import { clearJobs, clearLogs, detectCompany, previewSourceTerms, rescoreAll, resetSettings, purgeOutsideTerms, runDiscovery, saveSettings, splitList, state, testNotification, clearSerpapiKey, saveSerpapiKey, serpapiKeyStatus, testSerpapiKey, notify } from '../lib/store';
 import {
   BOARD_PRESETS,
   BOARD_URL_PATTERNS,
@@ -29,6 +29,20 @@ async function handleResetSettings() {
     resetConfirm.value = '';
   } finally {
     resettingSettings.value = false;
+  }
+}
+
+const purgeConfirm = ref('');
+const purgingOutside = ref(false);
+
+async function handlePurgeOutside() {
+  if (purgeConfirm.value.trim().toUpperCase() !== 'PURGE') return;
+  purgingOutside.value = true;
+  try {
+    await purgeOutsideTerms();
+    purgeConfirm.value = '';
+  } finally {
+    purgingOutside.value = false;
   }
 }
 
@@ -180,6 +194,10 @@ async function findBoard() {
     if (!board) return;
     const list = draft.sources[board.source];
     const slug = presetSlug(board.source, board.slug) ?? board.slug;
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(slug)) {
+      notify('error', `The detected board slug "${slug}" is invalid.`);
+      return;
+    }
     if (!list.some((entry) => entry.toLowerCase() === slug.toLowerCase())) {
       list.push(slug);
     }
@@ -291,6 +309,10 @@ function addItem(key: string, list: string[]) {
   if (!value) return;
   for (const item of splitList(value)) {
     const normalized = isAtsSource(key) ? presetSlug(key, item) ?? item : item;
+    if (isAtsSource(key) && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(normalized)) {
+      notify('error', `Invalid board slug "${item}". Use letters, numbers, . _ - only.`);
+      continue;
+    }
     if (!list.some((existing) => existing.toLowerCase() === normalized.toLowerCase())) {
       list.push(normalized);
     }
@@ -1368,6 +1390,32 @@ watch(
           @click="handleResetSettings"
         >
           {{ resettingSettings ? 'RESETTING.' : 'RESET SETTINGS' }}
+        </button>
+      </div>
+    </div>
+
+    <div class="mt-3 flex items-center justify-between gap-4 border border-err/30 bg-surface p-4 max-[900px]:flex-col max-[900px]:items-start">
+      <div>
+        <b class="block text-[13px] font-medium">Purge outside-search-term jobs</b>
+        <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">
+          EXPLICIT DELETE · PRESERVES APPLIED/SHORTLISTED/DISMISSED
+        </small>
+      </div>
+      <div class="flex items-center gap-2">
+        <input
+          v-model="purgeConfirm"
+          class="dk-input w-[120px]"
+          placeholder="TYPE PURGE"
+          data-testid="purge-outside-confirm"
+        />
+        <button
+          type="button"
+          class="dk-btn dk-btn-danger shrink-0"
+          :disabled="purgingOutside || purgeConfirm.trim().toUpperCase() !== 'PURGE'"
+          data-testid="purge-outside"
+          @click="handlePurgeOutside"
+        >
+          {{ purgingOutside ? 'PURGING.' : 'PURGE OUTSIDE TERMS' }}
         </button>
       </div>
     </div>

@@ -3,6 +3,7 @@ use std::sync::Arc;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
+use tauri_plugin_opener::OpenerExt;
 
 use crate::AppState;
 use crate::error::{AppError, AppResult};
@@ -67,6 +68,15 @@ pub async fn get_stats(state: State<'_, Arc<AppState>>) -> AppResult<Stats> {
     state.db.stats()
 }
 
+#[tauri::command]
+pub fn open_job_url(app: AppHandle, url: String) -> AppResult<()> {
+    let url = crate::url_guard::validate_job_url(&url)?;
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|err| AppError(format!("could not open the job link: {err}")))?;
+    Ok(())
+}
+
 // -------------------------------------------------------------- settings
 
 #[tauri::command]
@@ -87,24 +97,33 @@ pub async fn update_settings(
     state.db.save_settings(&settings)?;
     crate::sync_autostart(&app, settings.system.autostart);
     let profile = state.db.get_profile()?;
-    let changed = if jobs_affected {
-        rescore_existing(&state.db, profile.as_ref(), &settings)?
-    } else {
-        0
-    };
+    let mut changed = 0u32;
+    let mut queued = false;
+    if jobs_affected {
+        if state.worker.is_running() {
+            state.worker.request_rescore();
+            queued = true;
+        } else {
+            changed = rescore_existing(&state.db, profile.as_ref(), &settings)?;
+        }
+    }
     worker::log(
         &app,
         &state.db,
         "info",
         "worker",
-        if jobs_affected {
+        if queued {
+            "settings saved — rescore queued until the current cycle finishes".to_string()
+        } else if jobs_affected {
             format!("settings saved — {changed} job(s) rescored with the new rules")
         } else {
             "settings saved — no rescore needed".to_string()
         },
         None,
     );
-    let _ = app.emit("jobs-updated", ());
+    if !queued {
+        let _ = app.emit("jobs-updated", ());
+    }
     state.db.get_settings()
 }
 
@@ -178,12 +197,15 @@ pub fn reset_settings(
     crate::sync_autostart(&app, settings.system.autostart);
     let profile = state.db.get_profile()?;
     let rescored = rescore_existing(&state.db, profile.as_ref(), &settings)?;
+    let purged = state.db.purge_outside_search_terms().unwrap_or(0);
     worker::log(
         &app,
         &state.db,
         "warn",
         "settings",
-        format!("settings reset to dev defaults — {rescored} job(s) rescored"),
+        format!(
+            "settings reset to dev defaults — {rescored} job(s) rescored, {purged} outside-term job(s) purged"
+        ),
         None,
     );
     let _ = app.emit("jobs-updated", ());
@@ -203,10 +225,9 @@ pub async fn import_cv(
     state: State<'_, Arc<AppState>>,
     path: String,
 ) -> AppResult<Profile> {
-    let raw = profile::extract_pdf_text(&path)?;
-    let filename = std::path::Path::new(&path)
-        .file_name()
-        .map(|f| f.to_string_lossy().to_string());
+    let path = profile::validate_pdf_path(&path)?;
+    let raw = profile::extract_pdf_text(&path.to_string_lossy())?;
+    let filename = path.file_name().map(|f| f.to_string_lossy().to_string());
     let parsed = profile::parse_text(&raw, filename);
     state.db.save_profile(&parsed)?;
     worker::log(
@@ -480,6 +501,26 @@ pub async fn clear_jobs(app: AppHandle, state: State<'_, Arc<AppState>>) -> AppR
     Ok(removed)
 }
 
+/// Explicit maintenance action: delete rows rejected by `outside search terms`.
+/// Manual statuses (applied/shortlisted/dismissed) are preserved.
+#[tauri::command]
+pub async fn purge_outside_terms(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> AppResult<i64> {
+    let removed = state.db.purge_outside_search_terms()?;
+    worker::log(
+        &app,
+        &state.db,
+        "warn",
+        "system",
+        format!("{removed} outside-search-term job(s) purged"),
+        None,
+    );
+    let _ = app.emit("jobs-updated", ());
+    Ok(removed)
+}
+
 #[tauri::command]
 pub async fn get_status(state: State<'_, Arc<AppState>>) -> AppResult<WorkerStatus> {
     Ok(state.worker.status(&state.db))
@@ -495,6 +536,18 @@ pub async fn get_runs(
 
 #[tauri::command]
 pub async fn rescore_all(app: AppHandle, state: State<'_, Arc<AppState>>) -> AppResult<u32> {
+    if state.worker.is_running() {
+        state.worker.request_rescore();
+        worker::log(
+            &app,
+            &state.db,
+            "info",
+            "worker",
+            "rescore queued until the current cycle finishes",
+            None,
+        );
+        return Ok(0);
+    }
     let settings = state.db.get_settings()?;
     let profile = state.db.get_profile()?;
     let changed = rescore_existing(&state.db, profile.as_ref(), &settings)?;
@@ -558,7 +611,6 @@ pub(crate) fn rescore_existing(
         });
     }
     db.apply_rescore(&rows)?;
-    db.purge_outside_search_terms()?;
     Ok(rows.len() as u32)
 }
 
@@ -567,6 +619,18 @@ fn rescore_after_profile(
     state: &State<'_, Arc<AppState>>,
     profile: &Profile,
 ) -> AppResult<()> {
+    if state.worker.is_running() {
+        state.worker.request_rescore();
+        worker::log(
+            app,
+            &state.db,
+            "info",
+            "profile",
+            "profile saved — rescore queued until the current cycle finishes",
+            None,
+        );
+        return Ok(());
+    }
     let settings = state.db.get_settings()?;
     let changed = rescore_existing(&state.db, Some(profile), &settings)?;
     worker::log(

@@ -101,7 +101,13 @@ pub async fn serpapi(client: &Client, key: &str, query: &str) -> AppResult<Vec<S
         ],
     )
     .map_err(|err| AppError(err.to_string()))?;
-    let res = client.get(url).send().await?;
+    // Never format the reqwest error: it may include the full URL (and the
+    // api_key query parameter) in its Display output.
+    let res = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|_| AppError("SerpAPI request failed (network)".into()))?;
     let status = res.status();
     let json: Value = res.json().await.unwrap_or_default();
     if !status.is_success() {
@@ -136,7 +142,11 @@ pub async fn serpapi_account(
 ) -> AppResult<(Option<i64>, Option<String>)> {
     let url = reqwest::Url::parse_with_params("https://serpapi.com/account", &[("api_key", key)])
         .map_err(|err| AppError(err.to_string()))?;
-    let res = client.get(url).send().await?;
+    let res = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|_| AppError("SerpAPI account request failed (network)".into()))?;
     let status = res.status();
     let json: Value = res.json().await.unwrap_or_default();
     if !status.is_success() {

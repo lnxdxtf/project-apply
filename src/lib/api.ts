@@ -30,6 +30,7 @@ export const api = {
   takeLastVisit: () => call<string | null>('take_last_visit'),
   markVisitSeen: () => call<void>('mark_visit_seen'),
   getJob: (id: string) => call<Job | null>('get_job', { id }),
+  openJobUrl: (url: string) => call<void>('open_job_url', { url }),
   setJobStatus: (id: string, status: string) =>
     call<void>('set_job_status', { id, status }),
   getStats: () => call<Stats>('get_stats'),
@@ -62,5 +63,6 @@ export const api = {
   rescoreAll: () => call<number>('rescore_all'),
   getLogs: (limit = 400) => call<LogEntry[]>('get_logs', { limit }),
   clearJobs: () => call<number>('clear_jobs'),
+  purgeOutsideTerms: () => call<number>('purge_outside_terms'),
   clearLogs: () => call<void>('clear_logs'),
 };

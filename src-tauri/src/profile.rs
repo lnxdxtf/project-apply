@@ -369,6 +369,38 @@ pub fn parse_text(raw_text: &str, source_filename: Option<String>) -> Profile {
     }
 }
 
+pub const MAX_CV_BYTES: u64 = 25 * 1024 * 1024;
+
+/// The file picker runs in the webview, so the backend must not trust an
+/// arbitrary IPC path. Only real, non-empty PDFs up to 25 MB are accepted.
+pub fn validate_pdf_path(raw: &str) -> Result<std::path::PathBuf, crate::error::AppError> {
+    use crate::error::AppError;
+
+    let path = std::path::Path::new(raw);
+    let canonical = path
+        .canonicalize()
+        .map_err(|_| AppError("resume file not found".into()))?;
+    let meta = std::fs::metadata(&canonical)?;
+    if !meta.is_file() {
+        return Err(AppError("the resume path is not a file".into()));
+    }
+    if meta.len() == 0 {
+        return Err(AppError("the resume file is empty".into()));
+    }
+    if meta.len() > MAX_CV_BYTES {
+        return Err(AppError("the resume PDF is larger than 25 MB".into()));
+    }
+    let extension = canonical
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if extension != "pdf" {
+        return Err(AppError("the resume must be a PDF file".into()));
+    }
+    Ok(canonical)
+}
+
 pub fn extract_pdf_text(path: &str) -> Result<String, crate::error::AppError> {
     let text = pdf_extract::extract_text(path)
         .map_err(|e| crate::error::AppError(format!("could not read the PDF: {e}")))?;
@@ -423,5 +455,28 @@ mod tests {
         let hits = detect_skills(cv);
         assert_eq!(hits, vec!["Rust", "TypeScript", "Docker"]);
         assert!(!has(&hits, "Python"), "{hits:?}");
+    }
+
+    #[test]
+    fn validate_pdf_path_rejects_non_pdfs_and_oversized_files() {
+        let dir =
+            std::env::temp_dir().join(format!("project-apply-cv-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+
+        let pdf = dir.join("cv.pdf");
+        std::fs::write(&pdf, b"%PDF-1.4\n").unwrap();
+        assert!(validate_pdf_path(pdf.to_str().unwrap()).is_ok());
+
+        let txt = dir.join("cv.txt");
+        std::fs::write(&txt, b"hello").unwrap();
+        assert!(validate_pdf_path(txt.to_str().unwrap()).is_err());
+
+        let big = dir.join("big.pdf");
+        let file = std::fs::File::create(&big).unwrap();
+        file.set_len(MAX_CV_BYTES + 1).unwrap();
+        assert!(validate_pdf_path(big.to_str().unwrap()).is_err());
+
+        assert!(validate_pdf_path("does-not-exist.pdf").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

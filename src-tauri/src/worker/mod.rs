@@ -24,6 +24,7 @@ use crate::score::{apply_filters, score_job};
 
 pub struct WorkerManager {
     running: AtomicBool,
+    pending_rescore: AtomicBool,
     last_run_at: Mutex<Option<String>>,
     last_summary: Mutex<Option<RunSummary>>,
 }
@@ -32,6 +33,7 @@ impl Default for WorkerManager {
     fn default() -> Self {
         Self {
             running: AtomicBool::new(false),
+            pending_rescore: AtomicBool::new(false),
             last_run_at: Mutex::new(None),
             last_summary: Mutex::new(None),
         }
@@ -49,6 +51,16 @@ impl WorkerManager {
 
     pub fn is_running(&self) -> bool {
         self.running.load(Ordering::SeqCst)
+    }
+
+    /// Ask for a rescore after the current cycle. This avoids writing scores
+    /// while the worker is still inserting with an older settings snapshot.
+    pub fn request_rescore(&self) {
+        self.pending_rescore.store(true, Ordering::SeqCst);
+    }
+
+    pub fn take_pending_rescore(&self) -> bool {
+        self.pending_rescore.swap(false, Ordering::SeqCst)
     }
 
     pub fn last_run_at(&self) -> Option<String> {
@@ -154,6 +166,7 @@ pub async fn run_cycle(app: AppHandle, state: Arc<AppState>, trigger: String) ->
     let _ = app.emit("worker-status", ());
     let result = run_cycle_inner(&app, &state, &trigger).await;
     state.worker.running.store(false, Ordering::SeqCst);
+    run_pending_rescore(&app, &state);
 
     if let Err(err) = &result {
         let message = err.to_string();
@@ -444,20 +457,6 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
         summary.status = "error".into();
     }
 
-    if let Ok(removed) = db.purge_outside_search_terms() {
-        if removed > 0 {
-            log_run(
-                app,
-                db,
-                run_id,
-                "ok",
-                "dedupe",
-                format!("{removed} stored job(s) dropped outside the current search terms"),
-                None,
-            );
-        }
-    }
-
     db.finish_run(&summary)?;
     *lock(&state.worker.last_summary) = Some(summary.clone());
     *lock(&state.worker.last_run_at) = Some(finished_at);
@@ -603,6 +602,38 @@ fn planned_sources(settings: &crate::settings::Settings) -> Vec<(String, SourceK
 }
 
 /// Discovery-only run (SerpAPI), triggered manually from Settings.
+/// Run a rescore that was requested while a cycle was in progress.
+fn run_pending_rescore(app: &AppHandle, state: &Arc<AppState>) {
+    if !state.worker.take_pending_rescore() {
+        return;
+    }
+    let settings = state.db.get_settings().unwrap_or_default();
+    let profile = state.db.get_profile().unwrap_or(None);
+    match crate::commands::rescore_existing(&state.db, profile.as_ref(), &settings) {
+        Ok(changed) => {
+            log(
+                app,
+                &state.db,
+                "success",
+                "worker",
+                format!("{changed} job(s) rescored after the cycle (queued request)"),
+                None,
+            );
+            let _ = app.emit("jobs-updated", ());
+        }
+        Err(err) => {
+            log(
+                app,
+                &state.db,
+                "error",
+                "worker",
+                format!("queued rescore failed: {err}"),
+                None,
+            );
+        }
+    }
+}
+
 pub async fn run_discovery(app: AppHandle, state: Arc<AppState>) -> AppResult<()> {
     if state
         .worker
@@ -624,6 +655,7 @@ pub async fn run_discovery(app: AppHandle, state: Arc<AppState>) -> AppResult<()
     let _ = app.emit("worker-status", ());
     let result = run_discovery_inner(&app, &state).await;
     state.worker.running.store(false, Ordering::SeqCst);
+    run_pending_rescore(&app, &state);
     if let Err(err) = &result {
         let message = err.to_string();
         if let Ok(Some(run_id)) = state.db.latest_running_run() {

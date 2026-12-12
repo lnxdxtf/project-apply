@@ -65,6 +65,9 @@ fn non_empty(value: Option<String>) -> Option<String> {
 }
 
 pub async fn fetch_ashby(client: &Client, slug: &str, limit: u32) -> AppResult<Vec<NormalizedJob>> {
+    if !crate::settings::valid_board_slug(slug) {
+        return Err(AppError(format!("invalid Ashby slug: {slug}")));
+    }
     let url = format!("https://api.ashbyhq.com/posting-api/job-board/{slug}");
     let json = fetch_json(client, &url).await?;
     let company = humanize_slug(slug);
@@ -118,6 +121,9 @@ pub async fn fetch_greenhouse(
     token: &str,
     limit: u32,
 ) -> AppResult<Vec<NormalizedJob>> {
+    if !crate::settings::valid_board_slug(token) {
+        return Err(AppError(format!("invalid Greenhouse token: {token}")));
+    }
     let url = format!("https://boards-api.greenhouse.io/v1/boards/{token}/jobs?content=true");
     let json = fetch_json(client, &url).await?;
     let company = humanize_slug(token);
@@ -425,6 +431,9 @@ pub async fn fetch_jobicy(client: &Client, limit: u32) -> AppResult<Vec<Normaliz
 
 /// Lever board: `https://api.lever.co/v0/postings/{slug}?mode=json`.
 pub async fn fetch_lever(client: &Client, slug: &str, limit: u32) -> AppResult<Vec<NormalizedJob>> {
+    if !crate::settings::valid_board_slug(slug) {
+        return Err(AppError(format!("invalid Lever slug: {slug}")));
+    }
     let url = format!("https://api.lever.co/v0/postings/{slug}?mode=json");
     let json = fetch_json(client, &url).await?;
     let jobs = json
@@ -490,6 +499,9 @@ pub async fn fetch_workable(
     slug: &str,
     limit: u32,
 ) -> AppResult<Vec<NormalizedJob>> {
+    if !crate::settings::valid_board_slug(slug) {
+        return Err(AppError(format!("invalid Workable slug: {slug}")));
+    }
     let url = format!("https://apply.workable.com/api/v1/widget/accounts/{slug}?details=true");
     let json = fetch_json(client, &url).await?;
     let company = non_empty(as_text(json.get("name"))).unwrap_or_else(|| humanize_slug(slug));

@@ -223,7 +223,7 @@ impl Sources {
     /// Slugs are compared case-insensitively because Lever preserves casing.
     pub fn add_board(&mut self, source: &str, slug: &str) -> bool {
         let slug = slug.trim();
-        if slug.is_empty() || slug.len() > 120 {
+        if !valid_board_slug(slug) {
             return false;
         }
         let list = match source {
@@ -239,6 +239,23 @@ impl Sources {
         list.push(slug.to_string());
         true
     }
+}
+
+/// Board slugs are interpolated into provider URLs, so never allow path,
+/// query, fragment, percent encoding or whitespace injection.
+pub fn valid_board_slug(slug: &str) -> bool {
+    let slug = slug.trim();
+    if slug.is_empty() || slug.len() > 120 || slug == "." || slug == ".." {
+        return false;
+    }
+    let mut chars = slug.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    if !first.is_ascii_alphanumeric() {
+        return false;
+    }
+    chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -310,5 +327,27 @@ mod tests {
 
         assert!(!sources.add_board("lever", "  "));
         assert!(!sources.add_board("unknown", "example"));
+    }
+
+    #[test]
+    fn board_slugs_reject_url_injection() {
+        for slug in ["1password", "Ubiminds", "data-visior_jobs", "a.b"] {
+            assert!(super::valid_board_slug(slug), "{slug}");
+        }
+        for slug in [
+            "",
+            " ",
+            ".",
+            "..",
+            "../etc/passwd",
+            "foo/bar",
+            "foo?x=1",
+            "foo#bar",
+            "foo%2e%2e",
+            "foo bar",
+            "-leading",
+        ] {
+            assert!(!super::valid_board_slug(slug), "{slug}");
+        }
     }
 }

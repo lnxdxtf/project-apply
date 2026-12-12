@@ -1005,6 +1005,33 @@ mod tests {
         cleanup(&path);
     }
 
+    #[test]
+    fn purge_outside_terms_preserves_manual_statuses() {
+        let (db, path) = temp_db("purge-outside");
+        let mut outside = sample_job("outside", 1.0, true);
+        outside.status = "filtered_out".into();
+        outside.filter_reason = Some("outside search terms".into());
+        outside.filter_reasons = vec!["outside search terms".into()];
+        db.upsert_job(&outside).unwrap();
+
+        let mut applied = sample_job("applied", 1.0, true);
+        applied.status = "applied".into();
+        applied.filter_reason = Some("outside search terms".into());
+        applied.filter_reasons = vec!["outside search terms".into()];
+        db.upsert_job(&applied).unwrap();
+
+        db.upsert_job(&sample_job("kept", 5.0, true)).unwrap();
+
+        let removed = db.purge_outside_search_terms().unwrap();
+        assert_eq!(removed, 1);
+        assert!(db.get_job("outside").unwrap().is_none());
+        assert!(db.get_job("applied").unwrap().is_some());
+        assert!(db.get_job("kept").unwrap().is_some());
+
+        drop(db);
+        cleanup(&path);
+    }
+
     fn sample_job(id: &str, score: f32, remote: bool) -> Job {
         Job {
             id: id.into(),

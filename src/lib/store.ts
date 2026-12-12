@@ -1,7 +1,6 @@
 import { reactive } from 'vue';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
-import { openUrl } from '@tauri-apps/plugin-opener';
 
 import { api, IS_TAURI } from './api';
 import { BOARD_PRESETS, BOARD_SOURCES } from './boardPresets';
@@ -344,7 +343,15 @@ export async function updateJobStatus(job: Job, status: string) {
 
 export async function openJob(job: Job) {
   try {
-    await openUrl(job.url);
+    if (!IS_TAURI) {
+      const url = new URL(job.url);
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+        throw new Error('Only http(s) job links can be opened.');
+      }
+      window.open(url.toString(), '_blank', 'noopener,noreferrer');
+      return;
+    }
+    await api.openJobUrl(job.url);
   } catch (err) {
     notify('error', String(err));
   }
@@ -482,6 +489,11 @@ export async function rescoreAll() {
       await Promise.all([refreshJobs(), refreshStats()]);
       return;
     }
+    if (state.status?.running) {
+      await api.rescoreAll();
+      notify('info', 'Rescore queued until the current cycle finishes.');
+      return;
+    }
     const changed = await api.rescoreAll();
     notify('success', `${changed} job(s) rescored.`);
     await Promise.all([refreshJobs(), refreshStats()]);
@@ -507,6 +519,20 @@ export async function clearLogs() {
     state.sourceLog = [];
     notify('success', 'Logs cleared.');
     await refreshStatus();
+  } catch (err) {
+    notify('error', String(err));
+  }
+}
+
+export async function purgeOutsideTerms() {
+  if (!IS_TAURI) {
+    notify('info', 'Purge needs the desktop app.');
+    return;
+  }
+  try {
+    const removed = await api.purgeOutsideTerms();
+    notify('success', `${removed} outside-term job(s) purged.`);
+    await Promise.all([refreshJobs(), refreshStats(), refreshStatus()]);
   } catch (err) {
     notify('error', String(err));
   }

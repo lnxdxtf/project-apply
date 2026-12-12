@@ -8,6 +8,7 @@ mod score;
 mod settings;
 mod skill_lexicon;
 mod text;
+mod url_guard;
 mod worker;
 
 use std::sync::Arc;
@@ -234,6 +235,7 @@ pub fn run() {
             commands::mark_visit_seen,
             commands::get_job,
             commands::set_job_status,
+            commands::open_job_url,
             commands::get_stats,
             commands::get_settings,
             commands::update_settings,
@@ -255,6 +257,7 @@ pub fn run() {
             commands::preview_search_queries,
             commands::preview_source_terms,
             commands::clear_jobs,
+            commands::purge_outside_terms,
             commands::get_status,
             commands::get_runs,
             commands::rescore_all,
