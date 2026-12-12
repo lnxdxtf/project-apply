@@ -79,7 +79,7 @@ onUnmounted(() => {
     <div
       class="ml-auto flex items-center gap-[18px] whitespace-nowrap border-l border-white/8 px-5 font-mono text-[10.5px] text-muted max-[900px]:w-full max-[900px]:justify-between max-[900px]:border-l-0 max-[900px]:border-t max-[900px]:border-white/8"
     >
-      <TopbarSourceLog />
+      <TopbarSourceLog class="max-[1150px]:hidden" />
       <span class="inline-flex items-center gap-[7px] text-lime" data-testid="local-db">
         <i class="block h-1.5 w-1.5 rounded-full bg-lime" aria-hidden="true"></i>
         LOCAL DB
