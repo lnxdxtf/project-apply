@@ -78,6 +78,13 @@ SQLite local → dashboard ao vivo
 | Busca full-text | 🔜 |
 | Aplicações assistidas por IA | 🔜 |
 
+## Download
+
+Baixe o instalador mais recente para Windows em
+[GitHub Releases](https://github.com/lnxdxtf/project-apply/releases/latest).
+O build é sem assinatura, então o SmartScreen mostra um aviso até existir um
+certificado. Cópias instaladas se atualizam pelas mesmas releases.
+
 ## Quick start
 
 Pré-requisitos: Windows 10/11, WebView2, Rust stable, Bun e as dependências de build do Tauri.
