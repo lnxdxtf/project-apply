@@ -53,8 +53,9 @@ SQLite local → dashboard ao vivo
 | Filtros, notificações, bandeja, autostart | ✅ |
 | SQLite local, sem conta/nuvem | ✅ |
 | Hardening de segurança (URL/CSP/CV/slug) | ✅ |
-| CI, `cargo audit`, performance em lote | 🚧 Fase 5 |
-| Auto-update + code signing | 🚧 Fase 5 |
+| CI, `cargo audit`, performance em lote | ✅ |
+| Auto-update via GitHub Releases | ✅ |
+| Code signing | ⏳ certificado |
 
 ## Features
 
@@ -71,7 +72,7 @@ SQLite local → dashboard ao vivo
 | Logs, progresso e mini log de fontes ao vivo | ✅ |
 | Notificações desktop com cap diário | ✅ |
 | Bandeja, autostart e single instance | ✅ |
-| Auto-update | 🔜 Fase 5 |
+| Auto-update | ✅ (unsigned) |
 | Code signing | ⏳ certificado |
 | Múltiplos perfis de CV | 🔜 |
 | Busca full-text | 🔜 |
@@ -127,6 +128,7 @@ Veja [CONTRIBUTING.md](CONTRIBUTING.md) para o fluxo completo.
 - [Arquitetura](docs/ARCHITECTURE.md)
 - [Fontes e presets](docs/SOURCES.md)
 - [Desenvolvimento](docs/DEVELOPMENT.md)
+- [Release e auto-update](docs/RELEASE.md)
 - [Roadmap](docs/ROADMAP.md)
 
 ## Licença

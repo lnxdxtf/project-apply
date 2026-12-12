@@ -113,6 +113,8 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
@@ -245,7 +247,7 @@ pub fn run() {
             commands::reset_settings,
             commands::get_profile,
             commands::clear_profile,
-            commands::import_cv,
+            commands::pick_and_import_cv,
             commands::set_cv_text,
             commands::update_profile,
             commands::run_cycle_now,

@@ -78,6 +78,8 @@ Defined in `src/style.css` via Tailwind 4 `@theme`:
 
 ## Release
 
-Current release path is manual: `bun run app:build` produces NSIS and MSI bundles under `src-tauri/target/release/bundle/`.
-
-Phase 5 adds CI, `cargo audit`, auto-update and optional code signing.
+- Local installer: `bun run app:build` (no updater artifacts, no signing key required).
+- Release: push a `v*` tag; `.github/workflows/release.yml` builds NSIS/MSI,
+  creates updater artifacts and `latest.json`, and publishes a GitHub Release.
+- Auto-update keys, secrets and code signing are documented in
+  [RELEASE.md](RELEASE.md).

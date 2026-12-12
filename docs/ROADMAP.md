@@ -42,32 +42,32 @@
 ### Phase 4 — Quality and docs
 - Bilingual README.
 - MIT license.
-- Architecture, sources, development and roadmap docs.
-- 70 Rust tests, typecheck, clippy and smoke passing.
+- Architecture, sources, development, release and roadmap docs.
+- 72 Rust tests, typecheck, clippy and smoke passing.
 
-## Phase 5 — next
+## Phase 5 — completed
 
 ### 5A — Worker/DB performance
-- Batch inserts per source in one transaction.
-- Chunked rescore with keyset pagination and minimal columns.
-- Benchmarks for 5k/10k jobs.
+- ✅ Batch inserts per source in one transaction.
+- ✅ Chunked rescore with keyset pagination and minimal columns.
+- ⏳ Benchmarks for 5k/10k jobs (local measurements pending).
 
 ### 5B — UI performance
-- `v-memo` + `content-visibility` on job rows.
-- Cap animations in rows; keep stats/header animated.
-- Virtualize only if measurements require it.
+- ✅ `v-memo` + `content-visibility` on job rows.
+- ✅ Cap animations in rows; keep stats/header animated.
+- ⏳ Virtualize only if measurements require it.
 
 ### 5C — CI and dependencies
-- GitHub Actions: fmt, clippy `-D warnings`, tests, `cargo audit`.
-- Frontend: typecheck, build, `bun audit --omit=dev`.
-- Update dev-only advisories.
+- ✅ GitHub Actions: fmt, clippy `-D warnings`, tests, `cargo audit`.
+- ✅ Frontend: typecheck, build, `bun audit` critical gate.
+- ⏳ Update dev-only advisories (Farm currently brings vite/zod advisories).
 
 ### 5D — Distribution
-- Move the CV dialog to Rust.
-- Auto-update via `tauri-plugin-updater` with GitHub Releases.
-- Manual check in Settings + silent check at boot.
-- Code signing when a Windows certificate is available.
-- Release workflow with updater artifacts and `latest.json`.
+- ✅ Move the CV dialog to Rust.
+- ✅ Auto-update via `tauri-plugin-updater` with GitHub Releases.
+- ✅ Manual check in Settings + silent check at boot.
+- ✅ Release workflow with updater artifacts and `latest.json`.
+- ⏳ Code signing when a Windows certificate is available.
 
 ## Future ideas
 

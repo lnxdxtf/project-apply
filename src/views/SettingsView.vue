@@ -4,7 +4,7 @@ import { computed, nextTick, reactive, ref, watch } from 'vue';
 import SettingsSection from '../components/SettingsSection.vue';
 import BarcodeMark from '../components/BarcodeMark.vue';
 
-import { clearJobs, clearLogs, detectCompany, previewSourceTerms, rescoreAll, resetSettings, purgeOutsideTerms, runDiscovery, saveSettings, splitList, state, testNotification, clearSerpapiKey, saveSerpapiKey, serpapiKeyStatus, testSerpapiKey, notify } from '../lib/store';
+import { clearJobs, clearLogs, detectCompany, previewSourceTerms, rescoreAll, resetSettings, purgeOutsideTerms, runDiscovery, saveSettings, splitList, state, testNotification, clearSerpapiKey, saveSerpapiKey, serpapiKeyStatus, testSerpapiKey, notify, checkForUpdates, installUpdate, restartApp } from '../lib/store';
 import {
   BOARD_PRESETS,
   BOARD_URL_PATTERNS,
@@ -1366,6 +1366,48 @@ watch(
       <button type="button" class="dk-btn dk-btn-danger" :disabled="state.busy" data-testid="rescore-all" @click="rescoreAll">
         RESCORE NOW
       </button>
+    </div>
+
+    <div class="mt-3 flex items-center justify-between gap-4 border border-white/8 bg-surface p-4 max-[900px]:flex-col max-[900px]:items-start">
+      <div>
+        <b class="block text-[13px] font-medium">Updates</b>
+        <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim">
+          CURRENT {{ state.appVersion }} · GITHUB RELEASES · UNSIGNED BUILD
+        </small>
+        <p v-if="state.update" class="mt-1 font-mono text-[9.5px] uppercase tracking-[0.06em] text-lime">
+          v{{ state.update.version }} available
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          class="dk-btn"
+          :disabled="state.updating"
+          data-testid="check-updates"
+          @click="checkForUpdates()"
+        >
+          CHECK FOR UPDATES
+        </button>
+        <button
+          v-if="state.update"
+          type="button"
+          class="dk-btn dk-btn-primary"
+          :disabled="state.updating"
+          data-testid="install-update"
+          @click="installUpdate()"
+        >
+          {{ state.updating ? 'INSTALLING.' : 'INSTALL UPDATE' }}
+        </button>
+        <button
+          v-if="state.update"
+          type="button"
+          class="dk-btn"
+          data-testid="restart-update"
+          @click="restartApp()"
+        >
+          RESTART NOW
+        </button>
+      </div>
     </div>
 
     <div class="mt-3 flex items-center justify-between gap-4 border border-white/8 bg-surface p-4 max-[900px]:flex-col max-[900px]:items-start">

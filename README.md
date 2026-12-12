@@ -53,8 +53,9 @@ SQLite (local) → live dashboard
 | Filters, notifications, tray, autostart | ✅ |
 | Local SQLite, no account/cloud | ✅ |
 | Security hardening (URL/CSP/CV/slug validation) | ✅ |
-| CI, `cargo audit`, batch performance | 🚧 Phase 5 |
-| Auto-update + code signing | 🚧 Phase 5 |
+| CI, `cargo audit`, batch performance | ✅ |
+| Auto-update via GitHub Releases | ✅ |
+| Code signing | ⏳ certificate |
 
 ## Features
 
@@ -71,7 +72,7 @@ SQLite (local) → live dashboard
 | Live worker logs, progress and source log | ✅ |
 | Desktop notifications with daily cap | ✅ |
 | Tray, autostart and single instance | ✅ |
-| Auto-update | 🔜 Phase 5 |
+| Auto-update | ✅ (unsigned) |
 | Code signing | ⏳ certificate |
 | Multiple CV profiles | 🔜 |
 | Full-text search | 🔜 |
@@ -127,6 +128,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow.
 - [Architecture](docs/ARCHITECTURE.md)
 - [Sources and presets](docs/SOURCES.md)
 - [Development](docs/DEVELOPMENT.md)
+- [Release and auto-update](docs/RELEASE.md)
 - [Roadmap](docs/ROADMAP.md)
 
 ## License

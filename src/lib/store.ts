@@ -1,6 +1,8 @@
 import { reactive } from 'vue';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import { open } from '@tauri-apps/plugin-dialog';
+import { getVersion } from '@tauri-apps/api/app';
+import { check, type Update } from '@tauri-apps/plugin-updater';
+import { relaunch } from '@tauri-apps/plugin-process';
 
 import { api, IS_TAURI } from './api';
 import { BOARD_PRESETS, BOARD_SOURCES } from './boardPresets';
@@ -62,6 +64,9 @@ export const state = reactive({
   newSinceCount: 0,
   sourceLog: [] as SourceLogEntry[],
   liveDirty: false,
+  appVersion: '0.1.0',
+  update: null as { version: string; currentVersion: string; body: string | null } | null,
+  updating: false,
   openJobId: null as string | null,
   loadingMore: false,
   loadedAll: false,
@@ -373,20 +378,15 @@ export async function openJob(job: Job) {
 
 export async function importCvFromDialog() {
   if (!IS_TAURI) {
-    notify('info', 'Web mode uses pasted text — PDF import needs the desktop app.');
+    notify('info', 'Web mode uses pasted text - PDF import needs the desktop app.');
     return;
   }
   try {
-    const selected = await open({
-      multiple: false,
-      title: 'Select your resume PDF',
-      filters: [{ name: 'PDF', extensions: ['pdf'] }],
-    });
-    const path = Array.isArray(selected) ? selected[0] : selected;
-    if (!path) return;
     state.busy = true;
-    state.profile = await api.importCv(path);
-    notify('success', `Resume imported: ${state.profile.skills.length} skills detected.`);
+    const profile = await api.pickAndImportCv();
+    if (!profile) return;
+    state.profile = profile;
+    notify('success', `Resume imported: ${profile.skills.length} skills detected.`);
     await Promise.all([refreshStats(), refreshJobs(), refreshLogs()]);
   } catch (err) {
     notify('error', String(err));
@@ -772,6 +772,70 @@ export async function resetSettings() {
 let liveRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 let liveRefreshRunning = false;
 let liveRefreshQueued = false;
+let pendingUpdate: Update | null = null;
+
+export async function refreshAppVersion() {
+  if (!IS_TAURI) return;
+  try {
+    state.appVersion = await getVersion();
+  } catch {
+    // keep the fallback version
+  }
+}
+
+export async function checkForUpdates(silent = false) {
+  if (!IS_TAURI) {
+    if (!silent) notify('info', 'Updates need the desktop app.');
+    return;
+  }
+  try {
+    const update = await check();
+    pendingUpdate = update;
+    if (!update) {
+      state.update = null;
+      if (!silent) notify('success', 'You are on the latest version.');
+      return;
+    }
+    state.update = {
+      version: update.version,
+      currentVersion: update.currentVersion,
+      body: update.body ?? null,
+    };
+    notify('info', `Update ${update.version} is available.`);
+  } catch (err) {
+    if (!silent) {
+      const message = String(err);
+      if (/valid release JSON|404|not found/i.test(message)) {
+        notify('info', 'No published release yet.');
+      } else {
+        notify('error', `Update check failed: ${message}`);
+      }
+    }
+  }
+}
+
+export async function installUpdate() {
+  if (!IS_TAURI) return;
+  try {
+    state.updating = true;
+    const update = pendingUpdate ?? (await check());
+    if (!update) {
+      notify('info', 'No update available.');
+      return;
+    }
+    pendingUpdate = update;
+    await update.downloadAndInstall();
+    notify('success', 'Update installed. Restart to apply.');
+  } catch (err) {
+    notify('error', `Update failed: ${String(err)}`);
+  } finally {
+    state.updating = false;
+  }
+}
+
+export async function restartApp() {
+  if (IS_TAURI) await relaunch();
+}
 
 /** Coalesce the per-source worker events into at most one live refresh. */
 function scheduleLiveRefresh() {
@@ -832,6 +896,10 @@ export async function init() {
     notify('error', String(err));
   } finally {
     state.ready = true;
+    void refreshAppVersion();
+    setTimeout(() => {
+      void checkForUpdates(true);
+    }, 10_000);
   }
 
   unlisteners.push(

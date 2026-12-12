@@ -3,6 +3,7 @@ use std::sync::Arc;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
+use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 use crate::AppState;
@@ -223,19 +224,18 @@ pub async fn get_profile(state: State<'_, Arc<AppState>>) -> AppResult<Option<Pr
     state.db.get_profile()
 }
 
-#[tauri::command]
-pub async fn import_cv(
-    app: AppHandle,
-    state: State<'_, Arc<AppState>>,
-    path: String,
+fn save_imported_profile(
+    app: &AppHandle,
+    state: &State<'_, Arc<AppState>>,
+    path: std::path::PathBuf,
 ) -> AppResult<Profile> {
-    let path = profile::validate_pdf_path(&path)?;
+    let path = profile::validate_pdf_path(&path.to_string_lossy())?;
     let raw = profile::extract_pdf_text(&path.to_string_lossy())?;
     let filename = path.file_name().map(|f| f.to_string_lossy().to_string());
     let parsed = profile::parse_text(&raw, filename);
     state.db.save_profile(&parsed)?;
     worker::log(
-        &app,
+        app,
         &state.db,
         "success",
         "profile",
@@ -254,7 +254,7 @@ pub async fn import_cv(
 
     if !parsed.skills.is_empty() {
         worker::log(
-            &app,
+            app,
             &state.db,
             "info",
             "profile",
@@ -262,8 +262,30 @@ pub async fn import_cv(
             None,
         );
     }
-    rescore_after_profile(&app, &state, &parsed)?;
+    rescore_after_profile(app, state, &parsed)?;
     Ok(parsed)
+}
+
+/// Opens the native file picker inside Rust. The webview never sends an
+/// arbitrary filesystem path, which removes a whole IPC surface.
+#[tauri::command]
+pub async fn pick_and_import_cv(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> AppResult<Option<Profile>> {
+    let Some(file) = app
+        .dialog()
+        .file()
+        .set_title("Select your resume PDF")
+        .add_filter("PDF", &["pdf"])
+        .blocking_pick_file()
+    else {
+        return Ok(None);
+    };
+    let path = file
+        .into_path()
+        .map_err(|err| AppError(format!("invalid resume path: {err}")))?;
+    Ok(Some(save_imported_profile(&app, &state, path)?))
 }
 
 #[tauri::command]

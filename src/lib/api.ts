@@ -43,7 +43,7 @@ export const api = {
     call<{ settings: Settings; rescored: number }>('reset_settings', { presets }),
   getProfile: () => call<Profile | null>('get_profile'),
   clearProfile: () => call<void>('clear_profile'),
-  importCv: (path: string) => call<Profile>('import_cv', { path }),
+  pickAndImportCv: () => call<Profile | null>('pick_and_import_cv'),
   setCvText: (text: string, filename?: string) =>
     call<Profile>('set_cv_text', { text, filename }),
   updateProfile: (profile: Profile) =>
