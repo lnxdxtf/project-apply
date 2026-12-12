@@ -1,0 +1,81 @@
+# Roadmap
+
+## Current status
+
+| Area | Status |
+| --- | --- |
+| Desktop app (Tauri v2 + Vue 3) | ✅ |
+| 62 ATS presets + custom boards | ✅ |
+| Public remote feeds | ✅ |
+| Brazil sources (Gupy, Programathor) | ✅ |
+| CV import (PDF/text) | ✅ |
+| Job-based score, coverage and gaps | ✅ |
+| Incremental worker + live events | ✅ |
+| Filters, notifications, tray, autostart | ✅ |
+| Local SQLite, no account/cloud | ✅ |
+| Security hardening | ✅ |
+| Auto-update | ⏳ Phase 5 |
+| Code signing | ⏳ certificate |
+
+## Completed phases
+
+### Phase 1 — Security and integrity
+- `http(s)`-only job URLs, validated in Rust.
+- Restrictive CSP + separate dev CSP.
+- PDF path/extension/size validation.
+- Board slug whitelist.
+- Rescore queue while the worker runs.
+- Explicit purge for `outside search terms`.
+- SerpAPI error redaction.
+
+### Phase 2 — Score and dedupe
+- Minimum confidence denominator for sparse postings.
+- Weak canonical terms removed (`Base`, `Farm`, `RAG`, `BFF`, `Nx`).
+- Cross-cycle dedupe by normalized company/title with field merge.
+- Rescore transition logs.
+
+### Phase 3 — UI/performance (partial)
+- Memoized number formatter.
+- Init/listener guard.
+- Open job row and scroll preservation.
+
+### Phase 4 — Quality and docs
+- Bilingual README.
+- MIT license.
+- Architecture, sources, development and roadmap docs.
+- 70 Rust tests, typecheck, clippy and smoke passing.
+
+## Phase 5 — next
+
+### 5A — Worker/DB performance
+- Batch inserts per source in one transaction.
+- Chunked rescore with keyset pagination and minimal columns.
+- Benchmarks for 5k/10k jobs.
+
+### 5B — UI performance
+- `v-memo` + `content-visibility` on job rows.
+- Cap animations in rows; keep stats/header animated.
+- Virtualize only if measurements require it.
+
+### 5C — CI and dependencies
+- GitHub Actions: fmt, clippy `-D warnings`, tests, `cargo audit`.
+- Frontend: typecheck, build, `bun audit --omit=dev`.
+- Update dev-only advisories.
+
+### 5D — Distribution
+- Move the CV dialog to Rust.
+- Auto-update via `tauri-plugin-updater` with GitHub Releases.
+- Manual check in Settings + silent check at boot.
+- Code signing when a Windows certificate is available.
+- Release workflow with updater artifacts and `latest.json`.
+
+## Future ideas
+
+- Multiple CV profiles.
+- Full-text search over descriptions.
+- Interview/application tracking.
+- More ATS adapters and regional boards.
+- AI-assisted applications via OpenCode Agent.
+- UI internationalization.
+- Plugin/source SDK.
+- Optional LLM scoring with a user-provided key.
