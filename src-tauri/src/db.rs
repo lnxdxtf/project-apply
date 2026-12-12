@@ -29,6 +29,22 @@ pub struct RescoreRow {
     pub filter_reasons: Vec<String>,
 }
 
+/// Lightweight row for chunked rescoring: no match_data, filters or notes.
+pub struct RescoreJob {
+    pub id: String,
+    pub source: String,
+    pub external_id: String,
+    pub company: String,
+    pub title: String,
+    pub location: Option<String>,
+    pub remote: Option<bool>,
+    pub salary: Option<String>,
+    pub url: String,
+    pub description: Option<String>,
+    pub posted_at: Option<String>,
+    pub status: String,
+}
+
 impl Db {
     pub fn open(path: impl AsRef<Path>) -> AppResult<Self> {
         let path = path.as_ref().to_path_buf();
@@ -338,8 +354,7 @@ impl Db {
 
     // -------------------------------------------------------------------- jobs
 
-    pub fn upsert_job(&self, job: &Job) -> AppResult<bool> {
-        let conn = self.lock()?;
+    fn upsert_job_on(conn: &Connection, job: &Job) -> AppResult<bool> {
         let exists: bool = conn
             .query_row("SELECT 1 FROM jobs WHERE id = ?1", params![job.id], |_| {
                 Ok(())
@@ -410,6 +425,24 @@ impl Db {
             )?;
             Ok(true)
         }
+    }
+
+    pub fn upsert_job(&self, job: &Job) -> AppResult<bool> {
+        let conn = self.lock()?;
+        Self::upsert_job_on(&conn, job)
+    }
+
+    /// Insert/update a whole source pack in one transaction. Returns one
+    /// `inserted` flag per job, in the same order.
+    pub fn upsert_jobs(&self, jobs: &[Job]) -> AppResult<Vec<bool>> {
+        let mut conn = self.lock()?;
+        let tx = conn.transaction()?;
+        let mut flags = Vec::with_capacity(jobs.len());
+        for job in jobs {
+            flags.push(Self::upsert_job_on(&tx, job)?);
+        }
+        tx.commit()?;
+        Ok(flags)
     }
 
     /// Finds a stored row with the same company/title (case-insensitive), used
@@ -613,10 +646,38 @@ impl Db {
         Ok(())
     }
 
-    pub fn all_jobs(&self) -> AppResult<Vec<Job>> {
+    /// Keyset-paginated rows for rescoring. Keeps memory bounded and selects
+    /// only the columns the scorer/filter needs.
+    pub fn jobs_for_rescore_page(
+        &self,
+        after_id: Option<&str>,
+        limit: u32,
+    ) -> AppResult<Vec<RescoreJob>> {
         let conn = self.lock()?;
-        let mut stmt = conn.prepare(&format!("SELECT {JOB_COLUMNS} FROM jobs"))?;
-        let rows = stmt.query_map([], row_to_job)?;
+        let mut stmt = conn.prepare(
+            "SELECT id, source, external_id, company, title, location, remote, salary, url,
+                    description, posted_at, status
+             FROM jobs
+             WHERE (?1 IS NULL OR id > ?1)
+             ORDER BY id
+             LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![after_id, limit], |row| {
+            Ok(RescoreJob {
+                id: row.get(0)?,
+                source: row.get(1)?,
+                external_id: row.get(2)?,
+                company: row.get(3)?,
+                title: row.get(4)?,
+                location: row.get(5)?,
+                remote: row.get(6)?,
+                salary: row.get(7)?,
+                url: row.get(8)?,
+                description: row.get(9)?,
+                posted_at: row.get(10)?,
+                status: row.get(11)?,
+            })
+        })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
@@ -1099,6 +1160,50 @@ mod tests {
         assert_eq!(merged.location.as_deref(), Some("Remote"));
         assert_eq!(merged.salary.as_deref(), Some("$100k"));
         assert_eq!(merged.description.as_deref(), Some("Rust"));
+
+        drop(db);
+        cleanup(&path);
+    }
+
+    #[test]
+    fn upsert_jobs_batches_and_reports_inserts() {
+        let (db, path) = temp_db("batch-upsert");
+        db.upsert_job(&sample_job("existing", 4.0, true)).unwrap();
+
+        let flags = db
+            .upsert_jobs(&[
+                sample_job("new-a", 5.0, true),
+                sample_job("existing", 6.0, true),
+                sample_job("new-b", 7.0, true),
+            ])
+            .unwrap();
+        assert_eq!(flags, vec![true, false, true]);
+        assert_eq!(db.count_all_jobs().unwrap(), 3);
+        assert_eq!(db.get_job("existing").unwrap().unwrap().score, 6.0);
+
+        drop(db);
+        cleanup(&path);
+    }
+
+    #[test]
+    fn jobs_for_rescore_page_paginates() {
+        let (db, path) = temp_db("rescore-pages");
+        for i in 0..5 {
+            db.upsert_job(&sample_job(&format!("j{i}"), 5.0, true))
+                .unwrap();
+        }
+        let mut seen = Vec::new();
+        let mut after: Option<String> = None;
+        loop {
+            let page = db.jobs_for_rescore_page(after.as_deref(), 2).unwrap();
+            if page.is_empty() {
+                break;
+            }
+            after = page.last().map(|job| job.id.clone());
+            seen.extend(page.into_iter().map(|job| job.id));
+        }
+        seen.sort();
+        assert_eq!(seen, vec!["j0", "j1", "j2", "j3", "j4"]);
 
         drop(db);
         cleanup(&path);

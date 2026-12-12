@@ -602,59 +602,68 @@ pub(crate) fn rescore_existing(
     profile: Option<&Profile>,
     settings: &Settings,
 ) -> AppResult<RescoreOutcome> {
-    let jobs = db.all_jobs()?;
-    let mut rows: Vec<crate::db::RescoreRow> = Vec::with_capacity(jobs.len());
+    let mut after: Option<String> = None;
+    let mut total = 0u32;
     let mut moved_to_filtered = 0u32;
     let mut moved_to_new = 0u32;
-    for job in jobs {
-        let normalized = NormalizedJob {
-            source: job.source.clone(),
-            external_id: job.external_id.clone(),
-            company: job.company.clone(),
-            title: job.title.clone(),
-            location: job.location.clone(),
-            remote: job.remote,
-            salary: job.salary.clone(),
-            url: job.url.clone(),
-            description: job.description.clone(),
-            posted_at: job.posted_at.clone(),
-            collected_from: None,
-        };
-        let breakdown = score_job(profile, &normalized, &settings.scoring);
-        let mut reasons = apply_filters(&normalized, &settings.filters, &settings.search.terms);
-        if breakdown.total < settings.filters.min_score {
-            reasons.push(format!(
-                "score {:.1} below the configured minimum ({:.1})",
-                breakdown.total, settings.filters.min_score
-            ));
+    loop {
+        let jobs = db.jobs_for_rescore_page(after.as_deref(), 250)?;
+        if jobs.is_empty() {
+            break;
         }
-        let manual = matches!(job.status.as_str(), "applied" | "dismissed" | "shortlisted");
-        let status = if manual {
-            job.status.clone()
-        } else if !reasons.is_empty() {
-            "filtered_out".to_string()
-        } else {
-            "new".to_string()
-        };
-        if !manual && job.status != status {
-            if status == "filtered_out" {
-                moved_to_filtered += 1;
-            } else if status == "new" {
-                moved_to_new += 1;
+        let mut rows: Vec<crate::db::RescoreRow> = Vec::with_capacity(jobs.len());
+        for job in &jobs {
+            let normalized = NormalizedJob {
+                source: job.source.clone(),
+                external_id: job.external_id.clone(),
+                company: job.company.clone(),
+                title: job.title.clone(),
+                location: job.location.clone(),
+                remote: job.remote,
+                salary: job.salary.clone(),
+                url: job.url.clone(),
+                description: job.description.clone(),
+                posted_at: job.posted_at.clone(),
+                collected_from: None,
+            };
+            let breakdown = score_job(profile, &normalized, &settings.scoring);
+            let mut reasons = apply_filters(&normalized, &settings.filters, &settings.search.terms);
+            if breakdown.total < settings.filters.min_score {
+                reasons.push(format!(
+                    "score {:.1} below the configured minimum ({:.1})",
+                    breakdown.total, settings.filters.min_score
+                ));
             }
+            let manual = matches!(job.status.as_str(), "applied" | "dismissed" | "shortlisted");
+            let status = if manual {
+                job.status.clone()
+            } else if !reasons.is_empty() {
+                "filtered_out".to_string()
+            } else {
+                "new".to_string()
+            };
+            if !manual && job.status != status {
+                if status == "filtered_out" {
+                    moved_to_filtered += 1;
+                } else if status == "new" {
+                    moved_to_new += 1;
+                }
+            }
+            rows.push(crate::db::RescoreRow {
+                id: job.id.clone(),
+                score: breakdown.total,
+                match_data: serde_json::to_string(&breakdown)?,
+                status,
+                filter_reason: reasons.first().cloned(),
+                filter_reasons: reasons,
+            });
         }
-        rows.push(crate::db::RescoreRow {
-            id: job.id,
-            score: breakdown.total,
-            match_data: serde_json::to_string(&breakdown)?,
-            status,
-            filter_reason: reasons.first().cloned(),
-            filter_reasons: reasons,
-        });
+        db.apply_rescore(&rows)?;
+        total += rows.len() as u32;
+        after = jobs.last().map(|job| job.id.clone());
     }
-    db.apply_rescore(&rows)?;
     Ok(RescoreOutcome {
-        total: rows.len() as u32,
+        total,
         moved_to_filtered,
         moved_to_new,
     })

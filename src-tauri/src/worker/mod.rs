@@ -7,7 +7,7 @@ pub mod search;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use futures::stream::StreamExt;
@@ -278,9 +278,6 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
         .buffer_unordered(8);
 
     let mut seen: HashSet<(String, String)> = HashSet::new();
-    let mut last_live = Instant::now()
-        .checked_sub(Duration::from_secs(5))
-        .unwrap_or_else(Instant::now);
     let mut notifiable: Vec<Job> = Vec::new();
 
     while let Some((label, result)) = stream.next().await {
@@ -307,6 +304,7 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
                 let mut updated = 0u32;
                 let mut filtered = 0u32;
                 let mut duplicates = 0u32;
+                let mut ready: Vec<Job> = Vec::new();
 
                 for job in jobs {
                     let key = (
@@ -317,25 +315,10 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
                         duplicates += 1;
                         continue;
                     }
-                    match persist_job(db, job, profile.as_ref(), &settings) {
-                        Ok(PersistOutcome::Dropped) => filtered += 1,
-                        Ok(PersistOutcome::Saved {
-                            inserted: is_new,
-                            filtered: is_filtered,
-                            job,
-                        }) => {
-                            if is_new {
-                                inserted += 1;
-                                if !is_filtered {
-                                    notifiable.push(job);
-                                }
-                            } else {
-                                updated += 1;
-                            }
-                            if is_filtered {
-                                filtered += 1;
-                            }
-                        }
+                    match build_job(db, job, profile.as_ref(), &settings) {
+                        Ok(BuildOutcome::Dropped) => filtered += 1,
+                        Ok(BuildOutcome::Duplicate) => updated += 1,
+                        Ok(BuildOutcome::Ready(job)) => ready.push(job),
                         Err(err) => {
                             summary.errors += 1;
                             log(
@@ -348,12 +331,38 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
                             );
                         }
                     }
+                }
 
-                    // Stream partial progress while a large pack is being saved.
-                    if last_live.elapsed() >= Duration::from_millis(1000) {
-                        *lock(&state.worker.last_summary) = Some(summary.clone());
-                        let _ = app.emit("worker-progress", &summary);
-                        last_live = Instant::now();
+                if !ready.is_empty() {
+                    let result = db.upsert_jobs(&ready);
+                    match result {
+                        Ok(flags) => {
+                            for (job, is_new) in ready.into_iter().zip(flags) {
+                                let is_filtered = job.status == "filtered_out";
+                                if is_new {
+                                    inserted += 1;
+                                    if !is_filtered {
+                                        notifiable.push(job);
+                                    }
+                                } else {
+                                    updated += 1;
+                                }
+                                if is_filtered {
+                                    filtered += 1;
+                                }
+                            }
+                        }
+                        Err(err) => {
+                            summary.errors += ready.len() as u32;
+                            log(
+                                app,
+                                db,
+                                "error",
+                                "worker",
+                                format!("failed to save source batch: {err}"),
+                                None,
+                            );
+                        }
                     }
                 }
 
@@ -720,6 +729,7 @@ async fn run_discovery_inner(app: &AppHandle, state: &Arc<AppState>) -> AppResul
             for normalized in jobs {
                 match persist_job(db, normalized, profile.as_ref(), &settings) {
                     Ok(PersistOutcome::Dropped) => summary.filtered_out += 1,
+                    Ok(PersistOutcome::Duplicate) => summary.updated += 1,
                     Ok(PersistOutcome::Saved {
                         inserted,
                         filtered,
@@ -1134,6 +1144,7 @@ fn daily_cap_hit(today: &str, stored_date: Option<&str>, count: u32, max: u32) -
 
 enum PersistOutcome {
     Dropped,
+    Duplicate,
     Saved {
         inserted: bool,
         filtered: bool,
@@ -1141,12 +1152,18 @@ enum PersistOutcome {
     },
 }
 
-fn persist_job(
+enum BuildOutcome {
+    Dropped,
+    Duplicate,
+    Ready(Job),
+}
+
+fn build_job(
     db: &Db,
     normalized: NormalizedJob,
     profile: Option<&crate::profile::Profile>,
     settings: &crate::settings::Settings,
-) -> AppResult<PersistOutcome> {
+) -> AppResult<BuildOutcome> {
     let breakdown = score_job(profile, &normalized, &settings.scoring);
     let mut reasons = apply_filters(&normalized, &settings.filters, &settings.search.terms);
     if breakdown.total < settings.filters.min_score {
@@ -1159,7 +1176,7 @@ fn persist_job(
         .iter()
         .any(|reason| reason == crate::score::OUTSIDE_SEARCH_TERMS)
     {
-        return Ok(PersistOutcome::Dropped);
+        return Ok(BuildOutcome::Dropped);
     }
     let filtered = !reasons.is_empty();
     let status = if filtered { "filtered_out" } else { "new" };
@@ -1197,20 +1214,32 @@ fn persist_job(
                 job.salary.as_deref(),
                 job.description.as_deref(),
             )?;
-            return Ok(PersistOutcome::Saved {
-                inserted: false,
-                filtered: false,
-                job,
-            });
+            return Ok(BuildOutcome::Duplicate);
         }
     }
 
-    let inserted = db.upsert_job(&job)?;
-    Ok(PersistOutcome::Saved {
-        inserted,
-        filtered,
-        job,
-    })
+    Ok(BuildOutcome::Ready(job))
+}
+
+fn persist_job(
+    db: &Db,
+    normalized: NormalizedJob,
+    profile: Option<&crate::profile::Profile>,
+    settings: &crate::settings::Settings,
+) -> AppResult<PersistOutcome> {
+    match build_job(db, normalized, profile, settings)? {
+        BuildOutcome::Dropped => Ok(PersistOutcome::Dropped),
+        BuildOutcome::Duplicate => Ok(PersistOutcome::Duplicate),
+        BuildOutcome::Ready(job) => {
+            let filtered = job.status == "filtered_out";
+            let inserted = db.upsert_job(&job)?;
+            Ok(PersistOutcome::Saved {
+                inserted,
+                filtered,
+                job,
+            })
+        }
+    }
 }
 
 pub fn spawn_scheduler(app: AppHandle, state: Arc<AppState>) {
