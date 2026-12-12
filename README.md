@@ -12,6 +12,16 @@ Project Apply is a Windows desktop app that collects jobs from company ATS board
 ![Vue](https://img.shields.io/badge/Vue-3-42b883)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
+## Preview
+
+![Job detail with score breakdown, matched skills and named gaps](docs/screenshots/02-job-detail-1440.png)
+
+| Jobs | Profile |
+| --- | --- |
+| [![Jobs dashboard with filters, scores and live counters](docs/screenshots/01-jobs-1440.png)](docs/screenshots/01-jobs-1440.png) | [![Profile with parsed skills and match signal](docs/screenshots/03-profile-1440.png)](docs/screenshots/03-profile-1440.png) |
+| **Settings** | **Live logs** |
+| [![Settings with sources and search terms](docs/screenshots/04-settings-1440.png)](docs/screenshots/04-settings-1440.png) | [![Live worker telemetry and cycle logs](docs/screenshots/05-logs-1440.png)](docs/screenshots/05-logs-1440.png) |
+
 ## Why
 
 Job hunting usually means twenty tabs, noisy aggregators, and a spreadsheet. Project Apply keeps the pipeline in one place:

@@ -12,6 +12,16 @@ Project Apply é um app desktop para Windows que coleta vagas de boards ATS e fe
 ![Vue](https://img.shields.io/badge/Vue-3-42b883)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
+## Preview
+
+![Detalhe da vaga com breakdown do score, skills encontradas e gaps nominais](docs/screenshots/02-job-detail-1440.png)
+
+| Vagas | Perfil |
+| --- | --- |
+| [![Dashboard de vagas com filtros, scores e contadores ao vivo](docs/screenshots/01-jobs-1440.png)](docs/screenshots/01-jobs-1440.png) | [![Perfil com skills detectadas e sinal de match](docs/screenshots/03-profile-1440.png)](docs/screenshots/03-profile-1440.png) |
+| **Configurações** | **Logs ao vivo** |
+| [![Configurações com fontes e termos de busca](docs/screenshots/04-settings-1440.png)](docs/screenshots/04-settings-1440.png) | [![Telemetria do worker e logs do ciclo](docs/screenshots/05-logs-1440.png)](docs/screenshots/05-logs-1440.png) |
+
 ## Por quê
 
 Procurar vaga normalmente vira vinte abas, agregadores barulhentos e uma planilha. O Project Apply concentra o pipeline:
