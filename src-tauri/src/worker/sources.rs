@@ -192,10 +192,10 @@ pub async fn fetch_remoteok(
     let mut out = Vec::new();
     for tag in tags.iter().take(crate::worker::terms::MAX_REMOTEOK_TAGS) {
         let url = format!("https://remoteok.com/api?tags={}", percent_encode(tag));
-        if let Ok(json) = fetch_json(client, &url).await {
-            if let Ok(mut jobs) = parse_remoteok(&json, limit) {
-                out.append(&mut jobs);
-            }
+        if let Ok(json) = fetch_json(client, &url).await
+            && let Ok(mut jobs) = parse_remoteok(&json, limit)
+        {
+            out.append(&mut jobs);
         }
         sleep(Duration::from_millis(250)).await;
     }

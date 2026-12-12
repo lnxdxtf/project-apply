@@ -199,10 +199,10 @@ fn skills_from_section(text: &str, headings: &[&str], limit: usize) -> Vec<Strin
 
         // Stop only on a short heading line; long requirement/skill lines are content.
         let (head, _) = trimmed.split_once(':').unwrap_or((trimmed, ""));
-        if let Some(key) = heading_key(head) {
-            if is_heading(&key, SECTION_STOP_HEADINGS) {
-                break;
-            }
+        if let Some(key) = heading_key(head)
+            && is_heading(&key, SECTION_STOP_HEADINGS)
+        {
+            break;
         }
         for item in split_items(trimmed) {
             if let Some(item) = clean_item(&item) {

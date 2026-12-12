@@ -257,12 +257,11 @@ pub fn for_wellfound(terms: &[String]) -> Vec<String> {
     let mut out = Vec::new();
     let mut seen: HashSet<&'static str> = HashSet::new();
     for term in terms {
-        if let Some(concept) = concept_for(term) {
-            if let Some(role) = concept.wellfound {
-                if seen.insert(role) {
-                    out.push(role.to_string());
-                }
-            }
+        if let Some(concept) = concept_for(term)
+            && let Some(role) = concept.wellfound
+            && seen.insert(role)
+        {
+            out.push(role.to_string());
         }
     }
     out
@@ -281,12 +280,13 @@ pub fn for_remoteok(terms: &[String]) -> Vec<String> {
             Some(concept) => concept.remoteok.map(str::to_string),
             None => Some(normalize(trimmed).replace(' ', "-")),
         };
-        if let Some(tag) = tag {
-            if !tag.is_empty() && seen.insert(tag.clone()) {
-                out.push(tag);
-                if out.len() >= MAX_REMOTEOK_TAGS {
-                    break;
-                }
+        if let Some(tag) = tag
+            && !tag.is_empty()
+            && seen.insert(tag.clone())
+        {
+            out.push(tag);
+            if out.len() >= MAX_REMOTEOK_TAGS {
+                break;
             }
         }
     }

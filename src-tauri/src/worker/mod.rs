@@ -318,7 +318,7 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
                     match build_job(db, job, profile.as_ref(), &settings) {
                         Ok(BuildOutcome::Dropped) => filtered += 1,
                         Ok(BuildOutcome::Duplicate) => updated += 1,
-                        Ok(BuildOutcome::Ready(job)) => ready.push(job),
+                        Ok(BuildOutcome::Ready(job)) => ready.push(*job),
                         Err(err) => {
                             summary.errors += 1;
                             log(
@@ -738,7 +738,7 @@ async fn run_discovery_inner(app: &AppHandle, state: &Arc<AppState>) -> AppResul
                         if inserted {
                             summary.inserted += 1;
                             if !filtered {
-                                notifiable.push(job);
+                                notifiable.push(*job);
                             }
                         } else {
                             summary.updated += 1;
@@ -749,7 +749,7 @@ async fn run_discovery_inner(app: &AppHandle, state: &Arc<AppState>) -> AppResul
                     }
                     Err(_) => summary.errors += 1,
                 }
-                if summary.inserted % 25 == 0 && summary.inserted > 0 {
+                if summary.inserted.is_multiple_of(25) && summary.inserted > 0 {
                     *lock(&state.worker.last_summary) = Some(summary.clone());
                     let _ = app.emit("worker-progress", &summary);
                     let _ = app.emit("jobs-updated", ());
@@ -767,24 +767,24 @@ async fn run_discovery_inner(app: &AppHandle, state: &Arc<AppState>) -> AppResul
                 ),
                 None,
             );
-            if let Some(key) = crate::keychain::serpapi_key() {
-                if let Ok((remaining, plan)) = search::serpapi_account(&client, &key).await {
-                    log_run(
-                        app,
-                        db,
-                        run_id,
-                        "ok",
-                        scope,
-                        format!(
-                            "serpapi {} · {} search(es) left",
-                            plan.unwrap_or_else(|| "plan".into()),
-                            remaining
-                                .map(|value| value.to_string())
-                                .unwrap_or_else(|| "?".into())
-                        ),
-                        None,
-                    );
-                }
+            if let Some(key) = crate::keychain::serpapi_key()
+                && let Ok((remaining, plan)) = search::serpapi_account(&client, &key).await
+            {
+                log_run(
+                    app,
+                    db,
+                    run_id,
+                    "ok",
+                    scope,
+                    format!(
+                        "serpapi {} · {} search(es) left",
+                        plan.unwrap_or_else(|| "plan".into()),
+                        remaining
+                            .map(|value| value.to_string())
+                            .unwrap_or_else(|| "?".into())
+                    ),
+                    None,
+                );
             }
         }
         Err(err) => {
@@ -855,78 +855,78 @@ async fn fetch_source(
         SourceKind::Ashby(slug) => {
             let label = format!("ashby:{slug}");
             let result = fetch_with_retry!(sources::fetch_ashby(&client, &slug, limit))
-                .map(|jobs| sources::dedupe(jobs))
+                .map(sources::dedupe)
                 .map_err(|e| e.to_string());
             (label, result)
         }
         SourceKind::Greenhouse(token) => {
             let label = format!("greenhouse:{token}");
             let result = fetch_with_retry!(sources::fetch_greenhouse(&client, &token, limit))
-                .map(|jobs| sources::dedupe(jobs))
+                .map(sources::dedupe)
                 .map_err(|e| e.to_string());
             (label, result)
         }
         SourceKind::Lever(slug) => {
             let label = format!("lever:{slug}");
             let result = fetch_with_retry!(sources::fetch_lever(&client, &slug, limit))
-                .map(|jobs| sources::dedupe(jobs))
+                .map(sources::dedupe)
                 .map_err(|e| e.to_string());
             (label, result)
         }
         SourceKind::Workable(slug) => {
             let label = format!("workable:{slug}");
             let result = fetch_with_retry!(sources::fetch_workable(&client, &slug, limit))
-                .map(|jobs| sources::dedupe(jobs))
+                .map(sources::dedupe)
                 .map_err(|e| e.to_string());
             (label, result)
         }
         SourceKind::Wellfound(terms) => {
             let result =
                 fetch_with_retry!(sources::fetch_wellfound(&client, &terms, limit.min(30)))
-                    .map(|jobs| sources::dedupe(jobs))
+                    .map(sources::dedupe)
                     .map_err(|e| e.to_string());
             ("wellfound".to_string(), result)
         }
         SourceKind::RemoteOk(tags) => {
             let result = fetch_with_retry!(sources::fetch_remoteok(&client, &tags, limit))
-                .map(|jobs| sources::dedupe(jobs))
+                .map(sources::dedupe)
                 .map_err(|e| e.to_string());
             ("remoteok".to_string(), result)
         }
         SourceKind::Remotive => {
             let result = fetch_with_retry!(sources::fetch_remotive(&client, limit))
-                .map(|jobs| sources::dedupe(jobs))
+                .map(sources::dedupe)
                 .map_err(|e| e.to_string());
             ("remotive".to_string(), result)
         }
         SourceKind::WeWorkRemotely => {
             let result = fetch_with_retry!(sources::fetch_weworkremotely(&client, limit))
-                .map(|jobs| sources::dedupe(jobs))
+                .map(sources::dedupe)
                 .map_err(|e| e.to_string());
             ("weworkremotely".to_string(), result)
         }
         SourceKind::Jobicy => {
             let result = fetch_with_retry!(sources::fetch_jobicy(&client, limit))
-                .map(|jobs| sources::dedupe(jobs))
+                .map(sources::dedupe)
                 .map_err(|e| e.to_string());
             ("jobicy".to_string(), result)
         }
         SourceKind::Gupy(term) => {
             let label = format!("gupy:{term}");
             let result = fetch_with_retry!(sources::fetch_gupy(&client, &term, limit.min(24)))
-                .map(|jobs| sources::dedupe(jobs))
+                .map(sources::dedupe)
                 .map_err(|e| e.to_string());
             (label, result)
         }
         SourceKind::Programathor => {
             let result = fetch_with_retry!(sources::fetch_programathor(&client, limit.min(24)))
-                .map(|jobs| sources::dedupe(jobs))
+                .map(sources::dedupe)
                 .map_err(|e| e.to_string());
             ("programathor".to_string(), result)
         }
         SourceKind::Himalayas => {
             let result = fetch_with_retry!(sources::fetch_himalayas(&client, limit.min(100)))
-                .map(|jobs| sources::dedupe(jobs))
+                .map(sources::dedupe)
                 .map_err(|e| e.to_string());
             ("himalayas".to_string(), result)
         }
@@ -934,7 +934,7 @@ async fn fetch_source(
             let label = "search:serpapi".to_string();
             let result = search::discover(&client, &config)
                 .await
-                .map(|jobs| sources::dedupe(jobs))
+                .map(sources::dedupe)
                 .map_err(|e| e.to_string());
             (label, result)
         }
@@ -1148,14 +1148,14 @@ enum PersistOutcome {
     Saved {
         inserted: bool,
         filtered: bool,
-        job: Job,
+        job: Box<Job>,
     },
 }
 
 enum BuildOutcome {
     Dropped,
     Duplicate,
-    Ready(Job),
+    Ready(Box<Job>),
 }
 
 fn build_job(
@@ -1206,19 +1206,19 @@ fn build_job(
         notes: None,
     };
 
-    if let Some(existing) = db.find_job_id_by_company_title(&job.company, &job.title)? {
-        if existing != job.id {
-            db.merge_job_details(
-                &existing,
-                job.location.as_deref(),
-                job.salary.as_deref(),
-                job.description.as_deref(),
-            )?;
-            return Ok(BuildOutcome::Duplicate);
-        }
+    if let Some(existing) = db.find_job_id_by_company_title(&job.company, &job.title)?
+        && existing != job.id
+    {
+        db.merge_job_details(
+            &existing,
+            job.location.as_deref(),
+            job.salary.as_deref(),
+            job.description.as_deref(),
+        )?;
+        return Ok(BuildOutcome::Duplicate);
     }
 
-    Ok(BuildOutcome::Ready(job))
+    Ok(BuildOutcome::Ready(Box::new(job)))
 }
 
 fn persist_job(

@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
+#[derive(Default)]
 pub struct Settings {
     pub sources: Sources,
     pub schedule: Schedule,
@@ -68,20 +69,6 @@ impl Default for Search {
                 "pinpointhq.com".into(),
             ],
             max_pages_per_cycle: 8,
-        }
-    }
-}
-
-impl Default for Settings {
-    fn default() -> Self {
-        Self {
-            sources: Sources::default(),
-            schedule: Schedule::default(),
-            filters: Filters::default(),
-            search: Search::default(),
-            scoring: Scoring::default(),
-            notifications: Notifications::default(),
-            system: SystemSettings::default(),
         }
     }
 }

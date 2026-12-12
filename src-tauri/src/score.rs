@@ -82,12 +82,11 @@ pub fn apply_filters(
                 )
             ) || crate::skill_lexicon::canonicalize(term).is_some()
         });
-        if dev_focus {
-            if let Some(family) = detect_family(&job.title) {
-                if !family.is_tech() {
-                    reasons.push(format!("role outside your area ({})", family.label()));
-                }
-            }
+        if dev_focus
+            && let Some(family) = detect_family(&job.title)
+            && !family.is_tech()
+        {
+            reasons.push(format!("role outside your area ({})", family.label()));
         }
     }
 

@@ -507,16 +507,16 @@ impl Db {
             sql.push_str(" AND score >= ?");
             args.push(Value::Real(min as f64));
         }
-        if let Some(search) = query.search.as_ref().map(|s| s.trim().to_lowercase()) {
-            if !search.is_empty() {
-                sql.push_str(
+        if let Some(search) = query.search.as_ref().map(|s| s.trim().to_lowercase())
+            && !search.is_empty()
+        {
+            sql.push_str(
                     " AND (lower(title) LIKE ? OR lower(company) LIKE ? OR lower(coalesce(description,'')) LIKE ?)",
                 );
-                let like = format!("%{search}%");
-                args.push(Value::Text(like.clone()));
-                args.push(Value::Text(like.clone()));
-                args.push(Value::Text(like));
-            }
+            let like = format!("%{search}%");
+            args.push(Value::Text(like.clone()));
+            args.push(Value::Text(like.clone()));
+            args.push(Value::Text(like));
         }
 
         if let Some(blocked) = query

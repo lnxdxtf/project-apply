@@ -1,3 +1,5 @@
+#![allow(clippy::field_reassign_with_default)]
+
 mod commands;
 mod db;
 mod error;
@@ -211,21 +213,21 @@ pub fn run() {
             sync_autostart(app.handle(), settings.system.autostart);
             build_tray(app.handle())?;
             // Autostart passes --hidden: start in the tray without a window.
-            if !std::env::args().any(|arg| arg == "--hidden") {
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.show();
-                }
+            if !std::env::args().any(|arg| arg == "--hidden")
+                && let Some(window) = app.get_webview_window("main")
+            {
+                let _ = window.show();
             }
             worker::spawn_scheduler(app.handle().clone(), state);
             Ok(())
         })
         .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                if !QUITTING.load(Ordering::SeqCst) {
-                    // X keeps the worker alive in the tray; Quit is in the tray menu.
-                    api.prevent_close();
-                    let _ = window.hide();
-                }
+            if let WindowEvent::CloseRequested { api, .. } = event
+                && !QUITTING.load(Ordering::SeqCst)
+            {
+                // X keeps the worker alive in the tray; Quit is in the tray menu.
+                api.prevent_close();
+                let _ = window.hide();
             }
         })
         .invoke_handler(tauri::generate_handler![

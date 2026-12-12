@@ -1,5 +1,4 @@
 /// Utilities for turning scraped/HTML job descriptions into readable text.
-
 pub fn html_to_text(input: &str) -> String {
     // Some boards (e.g. Greenhouse) deliver double-escaped markup: `&lt;p&gt;` and `&amp;amp;`.
     let once = decode_entities(input);
