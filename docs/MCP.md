@@ -125,10 +125,16 @@ Every MCP write records an `agent_events` row. The desktop app polls for pending
 events once per second, so inserts, statuses and notes show up without a reload:
 
 - the jobs list, stats strip and "new since last visit" banner refresh live;
-- a new agent job shows `AGENT / <origin>` on the source line, with the company
-  below (same row height as every other job);
+- agent jobs show three fixed source lines: the MCP client name
+  (`OPENCODE`, `CLAUDE`, `GEMINI`, ...), the origin (`LINKEDIN`) and the company.
+  The client line is reserved (invisible) on non-agent rows so every job keeps
+  the same height;
 - when `mcp.notify` is on, the app shows a Windows toast and plays the same
   notification sound as the worker: `Agent added N job(s)`, with the origin.
+
+The client name comes from the MCP `initialize` handshake (`clientInfo.name`).
+If a client does not send one, the row falls back to `AGENT`. Existing agent
+jobs from before this field existed are backfilled as `OPENCODE`.
 
 Events that arrive while the app is closed are processed on the next start.
 
