@@ -18,7 +18,8 @@ use crate::AppState;
 use crate::db::Db;
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    Job, LogEntry, NormalizedJob, RunSummary, SourceLogEntry, SourceSummary, WorkerStatus,
+    AgentJobsSummary, Job, LogEntry, NormalizedJob, RunSummary, SourceLogEntry, SourceSummary,
+    WorkerStatus,
 };
 use crate::score::{apply_filters, score_job};
 
@@ -1185,9 +1186,15 @@ fn build_job(
     let filter_reason = reasons.first().cloned();
 
     let now = Utc::now().to_rfc3339();
+    let origin = if normalized.source == "agent" {
+        normalized.collected_from.clone()
+    } else {
+        None
+    };
     let job = Job {
         id: sources::job_id(&normalized.source, &normalized.external_id),
         source: normalized.source.clone(),
+        origin,
         external_id: normalized.external_id.clone(),
         company: normalized.company,
         title: normalized.title,
@@ -1311,6 +1318,76 @@ pub fn spawn_scheduler(app: AppHandle, state: Arc<AppState>) {
             }
         }
     });
+}
+
+/// Drains writes made by the MCP process (`agent_events`) so the dashboard
+/// refreshes without a manual reload and the user gets a notification.
+pub fn spawn_agent_watcher(app: AppHandle, state: Arc<AppState>) {
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let events = match state.db.pending_agent_events(200) {
+                Ok(events) => events,
+                Err(err) => {
+                    eprintln!("agent watcher: {err}");
+                    continue;
+                }
+            };
+            if events.is_empty() {
+                continue;
+            }
+
+            let ids: Vec<i64> = events.iter().map(|event| event.id).collect();
+            let mut summary = AgentJobsSummary::default();
+            let mut origins: Vec<String> = Vec::new();
+            for event in &events {
+                summary.inserted += event.inserted.max(0) as u32;
+                summary.updated += event.updated.max(0) as u32;
+                summary.duplicates += event.duplicates.max(0) as u32;
+                summary.rejected += event.rejected.max(0) as u32;
+                if let Some(origin) = event
+                    .origin
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                {
+                    for part in origin.split(',') {
+                        let part = part.trim();
+                        if !part.is_empty()
+                            && !origins
+                                .iter()
+                                .any(|existing| existing.eq_ignore_ascii_case(part))
+                        {
+                            origins.push(part.to_string());
+                        }
+                    }
+                }
+            }
+            summary.origins = origins;
+
+            let _ = app.emit("jobs-updated", ());
+            let _ = app.emit("agent-jobs", &summary);
+            let _ = state.db.mark_agent_events_seen(&ids);
+
+            let settings = state.db.get_settings().unwrap_or_default();
+            if settings.mcp.notify && summary.inserted > 0 {
+                send_agent_notification(&app, &summary);
+            }
+        }
+    });
+}
+
+fn send_agent_notification(app: &AppHandle, summary: &AgentJobsSummary) {
+    use tauri_plugin_notification::NotificationExt;
+    let total = summary.inserted;
+    let title = format!("Agent added {total} job(s)");
+    let body = match summary.origins.as_slice() {
+        [] => "Open Project Apply to review the new roles.".to_string(),
+        [only] => format!("From {only}"),
+        many => format!("From {}", many.join(", ")),
+    };
+    let _ = app.notification().builder().title(title).body(body).show();
+    play_notification_sound(app);
 }
 
 #[cfg(test)]

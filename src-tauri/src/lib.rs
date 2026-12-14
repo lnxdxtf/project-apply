@@ -231,7 +231,8 @@ pub fn run() {
             {
                 let _ = window.show();
             }
-            worker::spawn_scheduler(app.handle().clone(), state);
+            worker::spawn_scheduler(app.handle().clone(), state.clone());
+            worker::spawn_agent_watcher(app.handle().clone(), state);
             Ok(())
         })
         .on_window_event(|window, event| {

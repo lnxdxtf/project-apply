@@ -243,10 +243,23 @@ impl ProjectApplyServer {
         Parameters(input): Parameters<tools::UpsertJobsInput>,
     ) -> Result<Json<tools::UpsertJobsOutput>, String> {
         let settings = self.require_writes()?;
-        tools::upsert_jobs(&self.db, &settings, input, |level, message, meta| {
+        let summary = tools::upsert_jobs(&self.db, &settings, input, |level, message, meta| {
             self.audit(level, message, meta);
-        })
-        .map(Json)
+        })?;
+        let origin = if summary.origins.is_empty() {
+            None
+        } else {
+            Some(summary.origins.join(", "))
+        };
+        let _ = self.db.insert_agent_event(
+            "jobs_upserted",
+            origin.as_deref(),
+            summary.inserted as u32,
+            summary.updated as u32,
+            summary.duplicates as u32,
+            summary.rejected as u32,
+        );
+        Ok(Json(summary))
     }
 
     /// Change a job status (new, shortlisted, applied, dismissed).
@@ -278,6 +291,7 @@ impl ProjectApplyServer {
             .map_err(err_string)?
             .ok_or_else(|| format!("job not found: {id}"))?;
         self.db.set_job_status(id, &status).map_err(err_string)?;
+        let _ = self.db.insert_agent_event("job_status", None, 0, 0, 0, 0);
         self.audit(
             "info",
             &format!("set_job_status: {id} {} -> {status}", existing.status),
@@ -320,6 +334,7 @@ impl ProjectApplyServer {
         if !changed {
             return Err(format!("job not found: {id}"));
         }
+        let _ = self.db.insert_agent_event("job_note", None, 0, 0, 0, 0);
         self.audit(
             "info",
             &format!("add_note: {id}"),
@@ -467,6 +482,15 @@ mod tests {
                 .unwrap()
                 .contains("non-http")
         );
+        assert_eq!(out.origins, vec!["test".to_string()]);
+
+        let events = db.pending_agent_events(10).unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].kind, "jobs_upserted");
+        assert_eq!(events[0].inserted, 1);
+        assert_eq!(events[0].origin.as_deref(), Some("test"));
+        db.mark_agent_events_seen(&[events[0].id]).unwrap();
+        assert!(db.pending_agent_events(10).unwrap().is_empty());
 
         let id = out.results[0].id.clone().unwrap();
         assert!(out.results[0].score.unwrap() > 0.0);
@@ -552,6 +576,43 @@ mod tests {
             matches!(too_many, Err(ref error) if error.contains("configured limit is 1")),
             "expected batch-limit error"
         );
+
+        drop(server);
+        drop(db);
+        cleanup(&path);
+    }
+
+    #[tokio::test]
+    async fn infers_origin_from_url_and_records_a_pending_event() {
+        let (db, path) = temp_db("origin");
+        db.save_settings(&test_settings()).unwrap();
+        db.save_profile(&test_profile()).unwrap();
+        let server = ProjectApplyServer::new(db.clone());
+
+        let out = server
+            .upsert_jobs(Parameters(tools::UpsertJobsInput {
+                jobs: vec![tools::JobInput {
+                    title: "Senior Rust Engineer".into(),
+                    company: "LinkedIn Co".into(),
+                    url: "https://www.linkedin.com/jobs/view/123".into(),
+                    ..Default::default()
+                }],
+                origin: None,
+            }))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(out.origins, vec!["linkedin".to_string()]);
+        let id = out.results[0].id.clone().unwrap();
+        assert_eq!(
+            db.get_job(&id).unwrap().unwrap().origin.as_deref(),
+            Some("linkedin")
+        );
+
+        let events = db.pending_agent_events(10).unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].origin.as_deref(), Some("linkedin"));
+        assert_eq!(events[0].inserted, 1);
 
         drop(server);
         drop(db);

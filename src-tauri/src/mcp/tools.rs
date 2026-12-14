@@ -2,6 +2,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use std::collections::BTreeSet;
 
 use crate::db::Db;
 use crate::models::{Job, NormalizedJob, RunSummary, Stats};
@@ -80,12 +81,16 @@ pub struct JobInput {
     /// Stable id from the original source; derived from the URL when omitted.
     #[serde(default)]
     pub external_id: Option<String>,
+    /// Where the posting was found (linkedin, gupy, a company domain).
+    /// Inferred from the URL when the batch `origin` and this field are omitted.
+    #[serde(default)]
+    pub origin: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct UpsertJobsInput {
     pub jobs: Vec<JobInput>,
-    /// Optional client label recorded in the audit log (e.g. "opencode").
+    /// Default origin for jobs that do not send their own (e.g. "linkedin").
     #[serde(default)]
     pub origin: Option<String>,
 }
@@ -111,6 +116,8 @@ pub struct JobCard {
     pub company: String,
     pub url: String,
     pub source: String,
+    /// Where the posting was found when `source` is `agent`.
+    pub origin: Option<String>,
     pub location: Option<String>,
     pub remote: Option<bool>,
     pub salary: Option<String>,
@@ -142,6 +149,7 @@ impl From<&Job> for JobCard {
             company: job.company.clone(),
             url: job.url.clone(),
             source: job.source.clone(),
+            origin: job.origin.clone(),
             location: job.location.clone(),
             remote: job.remote,
             salary: job.salary.clone(),
@@ -277,6 +285,8 @@ pub struct UpsertJobsOutput {
     pub updated: usize,
     pub duplicates: usize,
     pub rejected: usize,
+    /// Unique origins seen in this batch (linkedin, gupy, ...).
+    pub origins: Vec<String>,
     pub results: Vec<UpsertResultItem>,
 }
 
@@ -346,7 +356,10 @@ fn normalize_posted_at(raw: Option<String>) -> Result<Option<String>, String> {
     ))
 }
 
-fn validate_job_input(input: JobInput) -> Result<NormalizedJob, String> {
+fn validate_job_input(
+    input: JobInput,
+    default_origin: Option<&str>,
+) -> Result<NormalizedJob, String> {
     let title = clean_required(&input.title, "title", 300)?;
     let company = clean_required(&input.company, "company", 200)?;
     if input.url.chars().count() > 2000 {
@@ -359,6 +372,9 @@ fn validate_job_input(input: JobInput) -> Result<NormalizedJob, String> {
     let posted_at = normalize_posted_at(input.posted_at)?;
     let external_id =
         clean_optional(input.external_id, "external_id", 500)?.unwrap_or_else(|| url.clone());
+    let origin = clean_optional(input.origin, "origin", 80)?
+        .or_else(|| default_origin.map(str::to_string))
+        .or_else(|| crate::url_guard::infer_origin(&url));
     Ok(NormalizedJob {
         source: "agent".into(),
         external_id,
@@ -370,7 +386,7 @@ fn validate_job_input(input: JobInput) -> Result<NormalizedJob, String> {
         url,
         description,
         posted_at,
-        collected_from: None,
+        collected_from: origin,
     })
 }
 
@@ -392,17 +408,18 @@ pub(super) fn upsert_jobs(
             input.jobs.len()
         ));
     }
-    let origin = clean_optional(input.origin, "origin", 120)?.unwrap_or_else(|| "agent".into());
+    let default_origin = clean_optional(input.origin, "origin", 120)?;
     let profile = db.get_profile().map_err(err_string)?;
 
     let mut results = Vec::with_capacity(input.jobs.len());
+    let mut origins: BTreeSet<String> = BTreeSet::new();
     let mut inserted = 0usize;
     let mut updated = 0usize;
     let mut duplicates = 0usize;
     let mut rejected = 0usize;
 
     for (index, raw) in input.jobs.into_iter().enumerate() {
-        let mut normalized = match validate_job_input(raw) {
+        let normalized = match validate_job_input(raw, default_origin.as_deref()) {
             Ok(job) => job,
             Err(error) => {
                 rejected += 1;
@@ -420,7 +437,9 @@ pub(super) fn upsert_jobs(
                 continue;
             }
         };
-        normalized.collected_from = Some(origin.clone());
+        if let Some(origin) = normalized.collected_from.clone() {
+            origins.insert(origin);
+        }
 
         match worker::ingest_job(db, normalized, profile.as_ref(), settings) {
             Ok(IngestOutcome::Inserted(job)) => {
@@ -458,17 +477,23 @@ pub(super) fn upsert_jobs(
         updated,
         duplicates,
         rejected,
+        origins: origins.into_iter().collect(),
         results,
     };
     let level = if summary.rejected > 0 { "warn" } else { "ok" };
+    let origin_label = if summary.origins.is_empty() {
+        "unknown".to_string()
+    } else {
+        summary.origins.join(", ")
+    };
     audit(
         level,
         &format!(
-            "upsert_jobs ({origin}): {} inserted, {} updated, {} duplicate, {} rejected",
+            "upsert_jobs ({origin_label}): {} inserted, {} updated, {} duplicate, {} rejected",
             summary.inserted, summary.updated, summary.duplicates, summary.rejected
         ),
         json!({
-            "origin": origin,
+            "origins": &summary.origins,
             "inserted": summary.inserted,
             "updated": summary.updated,
             "duplicates": summary.duplicates,

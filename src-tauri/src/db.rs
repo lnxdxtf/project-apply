@@ -6,13 +6,13 @@ use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter, types::Value};
 
 use crate::error::{AppError, AppResult};
-use crate::models::{Job, JobsQuery, LogEntry, RunSummary, SourceSummary, Stats};
+use crate::models::{AgentEvent, Job, JobsQuery, LogEntry, RunSummary, SourceSummary, Stats};
 use crate::profile::Profile;
 use crate::settings::Settings;
 
 const JOB_COLUMNS: &str = "id, source, external_id, company, title, location, remote, salary, url, \
      description, posted_at, first_seen_at, last_seen_at, score, match_data, status, \
-     filter_reason, applied_at, notes, filter_reasons";
+     filter_reason, applied_at, notes, filter_reasons, origin";
 
 pub struct Db {
     conn: Mutex<Connection>,
@@ -118,7 +118,8 @@ impl Db {
                 filter_reason TEXT,
                 filter_reasons TEXT,
                 applied_at    TEXT,
-                notes         TEXT
+                notes         TEXT,
+                origin        TEXT
             );
 
             CREATE INDEX IF NOT EXISTS idx_jobs_score ON jobs(score DESC);
@@ -146,6 +147,21 @@ impl Db {
                 status      TEXT NOT NULL,
                 summary     TEXT
             );
+
+            CREATE TABLE IF NOT EXISTS agent_events (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                ts         TEXT NOT NULL,
+                kind       TEXT NOT NULL,
+                origin     TEXT,
+                inserted   INTEGER NOT NULL DEFAULT 0,
+                updated    INTEGER NOT NULL DEFAULT 0,
+                duplicates INTEGER NOT NULL DEFAULT 0,
+                rejected   INTEGER NOT NULL DEFAULT 0,
+                seen_at    TEXT
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_agent_events_pending
+                ON agent_events(seen_at) WHERE seen_at IS NULL;
             "#,
         )?;
         drop(conn);
@@ -163,6 +179,36 @@ impl Db {
             .collect::<rusqlite::Result<Vec<_>>>()?;
         if !existing.iter().any(|column| column == "filter_reasons") {
             conn.execute("ALTER TABLE jobs ADD COLUMN filter_reasons TEXT", [])?;
+        }
+        if !existing.iter().any(|column| column == "origin") {
+            conn.execute("ALTER TABLE jobs ADD COLUMN origin TEXT", [])?;
+        }
+        drop(conn);
+        self.backfill_agent_origins()?;
+        Ok(())
+    }
+
+    /// Agent jobs stored before `origin` existed can still be labelled from
+    /// their URL (LinkedIn, Gupy, a company domain...).
+    fn backfill_agent_origins(&self) -> AppResult<()> {
+        let conn = self.lock()?;
+        let rows: Vec<(String, String)> = {
+            let mut stmt = conn.prepare(
+                "SELECT id, url FROM jobs
+                 WHERE source = 'agent' AND (origin IS NULL OR origin = '')",
+            )?;
+            let mapped = stmt.query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?;
+            mapped.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        for (id, url) in rows {
+            if let Some(origin) = crate::url_guard::infer_origin(&url) {
+                conn.execute(
+                    "UPDATE jobs SET origin = ?2 WHERE id = ?1",
+                    params![id, origin],
+                )?;
+            }
         }
         Ok(())
     }
@@ -370,7 +416,8 @@ impl Db {
                     score = ?11, match_data = ?12, filter_reason = ?13,
                     filter_reasons = ?14,
                     status = CASE WHEN status IN ('applied','dismissed','shortlisted')
-                                  THEN status ELSE ?15 END
+                                  THEN status ELSE ?15 END,
+                    origin = COALESCE(?16, origin)
                  WHERE id = ?1",
                 params![
                     job.id,
@@ -391,6 +438,7 @@ impl Db {
                     job.filter_reason,
                     serde_json::to_string(&job.filter_reasons)?,
                     job.status,
+                    job.origin,
                 ],
             )?;
             Ok(false)
@@ -398,8 +446,8 @@ impl Db {
             conn.execute(
                 "INSERT INTO jobs (id, source, external_id, company, title, location, remote,
                     salary, url, description, posted_at, first_seen_at, last_seen_at, score,
-                    match_data, status, filter_reason, filter_reasons, applied_at, notes)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
+                    match_data, status, filter_reason, filter_reasons, applied_at, notes, origin)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
                 params![
                     job.id,
                     job.source,
@@ -421,6 +469,7 @@ impl Db {
                     serde_json::to_string(&job.filter_reasons)?,
                     job.applied_at,
                     job.notes,
+                    job.origin,
                 ],
             )?;
             Ok(true)
@@ -904,6 +953,78 @@ impl Db {
         Ok(())
     }
 
+    // ------------------------------------------------------------- agent events
+
+    /// Records a write made by the MCP process so the running app can refresh
+    /// the dashboard and notify the user.
+    pub fn insert_agent_event(
+        &self,
+        kind: &str,
+        origin: Option<&str>,
+        inserted: u32,
+        updated: u32,
+        duplicates: u32,
+        rejected: u32,
+    ) -> AppResult<i64> {
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO agent_events
+                (ts, kind, origin, inserted, updated, duplicates, rejected)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                Utc::now().to_rfc3339(),
+                kind,
+                origin,
+                inserted,
+                updated,
+                duplicates,
+                rejected
+            ],
+        )?;
+        Ok(conn.last_insert_rowid())
+    }
+
+    pub fn pending_agent_events(&self, limit: u32) -> AppResult<Vec<AgentEvent>> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            "SELECT id, ts, kind, origin, inserted, updated, duplicates, rejected
+             FROM agent_events
+             WHERE seen_at IS NULL
+             ORDER BY id ASC
+             LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![limit.clamp(1, 500)], |row| {
+            Ok(AgentEvent {
+                id: row.get(0)?,
+                ts: row.get(1)?,
+                kind: row.get(2)?,
+                origin: row.get(3)?,
+                inserted: row.get(4)?,
+                updated: row.get(5)?,
+                duplicates: row.get(6)?,
+                rejected: row.get(7)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    pub fn mark_agent_events_seen(&self, ids: &[i64]) -> AppResult<()> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let mut conn = self.lock()?;
+        let tx = conn.transaction()?;
+        {
+            let mut stmt = tx.prepare("UPDATE agent_events SET seen_at = ?2 WHERE id = ?1")?;
+            let now = Utc::now().to_rfc3339();
+            for id in ids {
+                stmt.execute(params![id, now])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Danger zone: removes every stored job. Profile, settings and logs are kept.
     pub fn clear_jobs(&self) -> AppResult<i64> {
         let conn = self.lock()?;
@@ -1025,6 +1146,7 @@ fn row_to_job(r: &Row<'_>) -> rusqlite::Result<Job> {
     Ok(Job {
         id: r.get(0)?,
         source: r.get(1)?,
+        origin: r.get(20)?,
         external_id: r.get(2)?,
         company: r.get(3)?,
         title: r.get(4)?,
@@ -1141,6 +1263,45 @@ mod tests {
     }
 
     #[test]
+    fn backfills_agent_origin_from_url_on_open() {
+        let (db, path) = temp_db("origin-backfill");
+        let mut job = sample_job("agent-job", 5.0, true);
+        job.source = "agent".into();
+        job.url = "https://www.linkedin.com/jobs/view/1".into();
+        job.origin = None;
+        db.upsert_job(&job).unwrap();
+
+        drop(db);
+        let db = Db::open(&path).unwrap();
+        assert_eq!(
+            db.get_job("agent-job").unwrap().unwrap().origin.as_deref(),
+            Some("linkedin")
+        );
+
+        drop(db);
+        cleanup(&path);
+    }
+
+    #[test]
+    fn agent_events_roundtrip_pending_and_seen() {
+        let (db, path) = temp_db("agent-events");
+        let id = db
+            .insert_agent_event("jobs_upserted", Some("linkedin"), 3, 1, 2, 0)
+            .unwrap();
+        let pending = db.pending_agent_events(10).unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].id, id);
+        assert_eq!(pending[0].origin.as_deref(), Some("linkedin"));
+        assert_eq!(pending[0].inserted, 3);
+
+        db.mark_agent_events_seen(&[id]).unwrap();
+        assert!(db.pending_agent_events(10).unwrap().is_empty());
+
+        drop(db);
+        cleanup(&path);
+    }
+
+    #[test]
     fn purge_outside_terms_preserves_manual_statuses() {
         let (db, path) = temp_db("purge-outside");
         let mut outside = sample_job("outside", 1.0, true);
@@ -1241,6 +1402,7 @@ mod tests {
         Job {
             id: id.into(),
             source: "test".into(),
+            origin: None,
             external_id: id.into(),
             company: "Acme".into(),
             title: format!("Engineer {id}"),

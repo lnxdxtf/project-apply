@@ -24,6 +24,8 @@ pub struct McpSettings {
     pub allow_writes: bool,
     /// Maximum number of jobs accepted in one `upsert_jobs` call.
     pub max_upsert: u32,
+    /// Show a toast + play the notification sound when agents insert jobs.
+    pub notify: bool,
 }
 
 impl Default for McpSettings {
@@ -32,6 +34,7 @@ impl Default for McpSettings {
             enabled: false,
             allow_writes: true,
             max_upsert: 50,
+            notify: true,
         }
     }
 }

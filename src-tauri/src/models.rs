@@ -57,6 +57,9 @@ pub struct ScoreBreakdown {
 pub struct Job {
     pub id: String,
     pub source: String,
+    /// Where the posting was found when the source is `agent` (e.g. "linkedin").
+    #[serde(default)]
+    pub origin: Option<String>,
     pub external_id: String,
     pub company: String,
     pub title: String,
@@ -99,6 +102,30 @@ pub struct SourceSummary {
     pub ok: bool,
     pub fetched: u32,
     pub error: Option<String>,
+}
+
+/// One write performed by the MCP server, drained by the running app.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct AgentEvent {
+    pub id: i64,
+    pub ts: String,
+    /// jobs_upserted | job_status | job_note
+    pub kind: String,
+    pub origin: Option<String>,
+    pub inserted: i64,
+    pub updated: i64,
+    pub duplicates: i64,
+    pub rejected: i64,
+}
+
+/// Aggregated agent activity emitted to the frontend and used by notifications.
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct AgentJobsSummary {
+    pub inserted: u32,
+    pub updated: u32,
+    pub duplicates: u32,
+    pub rejected: u32,
+    pub origins: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, Default)]
