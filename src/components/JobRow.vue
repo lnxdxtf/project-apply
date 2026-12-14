@@ -44,6 +44,19 @@ const isBoard = computed(() => BOARD_SOURCES.has(board.value));
 /** Where an agent found the posting (linkedin, gupy, company domain). */
 const origin = computed(() => (props.job.origin ?? '').trim().toLowerCase());
 
+const hasAgent = computed(() => props.job.source.toLowerCase() === 'agent');
+
+/** MCP client name shown on the reserved first line. */
+const agentLabel = computed(() => {
+  const value = hasAgent.value ? (props.job.agent ?? 'agent') : 'agent';
+  return value.trim().toLowerCase() || 'agent';
+});
+
+/** Line 2: agent origin (LinkedIn...) or the normal board. */
+const sourceLabel = computed(() =>
+  hasAgent.value ? origin.value || 'agent' : board.value
+);
+
 const band = computed(() => scoreBand(props.job.score));
 const scoreClass = computed(() => {
   if (props.job.status === 'filtered_out') return 'text-paper';
@@ -332,44 +345,30 @@ function onToggle(event: Event) {
       </span>
 
       <span
-        v-if="showCompany"
         class="flex w-full min-w-0 max-w-[140px] flex-col font-mono text-[12px] uppercase leading-[1.3] tracking-[0.08em] max-[900px]:hidden"
         data-testid="job-source"
       >
         <span
-          class="flex min-w-0 items-center gap-1"
-          data-testid="job-provenance"
+          class="min-w-0 truncate"
+          :class="hasAgent ? 'text-lime' : 'invisible'"
+          :aria-hidden="!hasAgent"
+          data-testid="job-agent"
+          >{{ agentLabel }}</span
         >
-          <span
-            class="min-w-0 truncate"
-            :class="isBoard || board === 'agent' ? 'text-lime' : 'text-blue'"
-            data-testid="job-board"
-            >{{ board }}</span
-          >
-          <template v-if="origin">
-            <span class="shrink-0 text-dim" aria-hidden="true">/</span>
-            <span
-              class="min-w-0 truncate text-blue"
-              :title="`via ${origin}`"
-              data-testid="job-origin"
-              >{{ origin }}</span
-            >
-          </template>
-        </span>
+        <span
+          class="min-w-0 truncate"
+          :class="hasAgent ? 'text-blue' : isBoard ? 'text-lime' : 'text-blue'"
+          :title="hasAgent ? `via ${sourceLabel}` : sourceLabel"
+          data-testid="job-board"
+          >{{ sourceLabel }}</span
+        >
         <span
           class="truncate normal-case text-[11px] tracking-[0.03em] text-amber"
           :title="job.company"
           data-testid="job-company"
-          >{{ job.company }}</span
+          >{{ job.company || '—' }}</span
         >
       </span>
-      <span
-        v-else
-        class="font-mono text-[12px] uppercase tracking-[0.08em] max-[900px]:hidden"
-        :class="isBoard ? 'text-lime' : 'text-blue'"
-        data-testid="job-source"
-        >{{ job.source }}</span
-      >
 
       <!-- Status on the right; the filter badge lives in the bottom-right corner. -->
       <span

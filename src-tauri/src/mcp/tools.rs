@@ -396,6 +396,7 @@ pub(super) fn upsert_jobs(
     db: &Db,
     settings: &Settings,
     input: UpsertJobsInput,
+    agent: Option<&str>,
     audit: impl Fn(&str, &str, serde_json::Value),
 ) -> Result<UpsertJobsOutput, String> {
     let max_batch = settings.mcp.max_upsert.clamp(1, MAX_BATCH_LIMIT) as usize;
@@ -443,14 +444,23 @@ pub(super) fn upsert_jobs(
 
         match worker::ingest_job(db, normalized, profile.as_ref(), settings) {
             Ok(IngestOutcome::Inserted(job)) => {
+                if let Some(agent) = agent {
+                    let _ = db.set_job_agent_if_missing(&job.id, agent);
+                }
                 inserted += 1;
                 results.push(item_from_job(index, "inserted", &job));
             }
             Ok(IngestOutcome::Updated(job)) => {
+                if let Some(agent) = agent {
+                    let _ = db.set_job_agent_if_missing(&job.id, agent);
+                }
                 updated += 1;
                 results.push(item_from_job(index, "updated", &job));
             }
             Ok(IngestOutcome::Duplicate { id }) => {
+                if let (Some(id), Some(agent)) = (id.as_deref(), agent) {
+                    let _ = db.set_job_agent_if_missing(id, agent);
+                }
                 duplicates += 1;
                 results.push(item_from_duplicate(index, id.as_deref(), db));
             }

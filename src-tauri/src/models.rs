@@ -60,6 +60,9 @@ pub struct Job {
     /// Where the posting was found when the source is `agent` (e.g. "linkedin").
     #[serde(default)]
     pub origin: Option<String>,
+    /// MCP client that inserted the posting (opencode, claude, gemini...).
+    #[serde(default)]
+    pub agent: Option<String>,
     pub external_id: String,
     pub company: String,
     pub title: String,

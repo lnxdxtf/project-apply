@@ -48,6 +48,7 @@ function job(partial: Partial<Job> & Pick<Job, 'id' | 'company' | 'title' | 'sco
   return {
     source: 'ashby',
     origin: null,
+    agent: null,
     external_id: partial.id,
     location: 'Remote',
     remote: true,

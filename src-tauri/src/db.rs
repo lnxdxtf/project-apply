@@ -12,7 +12,7 @@ use crate::settings::Settings;
 
 const JOB_COLUMNS: &str = "id, source, external_id, company, title, location, remote, salary, url, \
      description, posted_at, first_seen_at, last_seen_at, score, match_data, status, \
-     filter_reason, applied_at, notes, filter_reasons, origin";
+     filter_reason, applied_at, notes, filter_reasons, origin, agent";
 
 pub struct Db {
     conn: Mutex<Connection>,
@@ -119,7 +119,8 @@ impl Db {
                 filter_reasons TEXT,
                 applied_at    TEXT,
                 notes         TEXT,
-                origin        TEXT
+                origin        TEXT,
+                agent         TEXT
             );
 
             CREATE INDEX IF NOT EXISTS idx_jobs_score ON jobs(score DESC);
@@ -183,14 +184,18 @@ impl Db {
         if !existing.iter().any(|column| column == "origin") {
             conn.execute("ALTER TABLE jobs ADD COLUMN origin TEXT", [])?;
         }
+        if !existing.iter().any(|column| column == "agent") {
+            conn.execute("ALTER TABLE jobs ADD COLUMN agent TEXT", [])?;
+        }
         drop(conn);
-        self.backfill_agent_origins()?;
+        self.backfill_agent_jobs()?;
         Ok(())
     }
 
-    /// Agent jobs stored before `origin` existed can still be labelled from
-    /// their URL (LinkedIn, Gupy, a company domain...).
-    fn backfill_agent_origins(&self) -> AppResult<()> {
+    /// Agent jobs stored before `origin`/`agent` existed get labelled from
+    /// their URL (LinkedIn, Gupy, a company domain) and from the client that
+    /// was in use when the feature shipped (OpenCode).
+    fn backfill_agent_jobs(&self) -> AppResult<()> {
         let conn = self.lock()?;
         let rows: Vec<(String, String)> = {
             let mut stmt = conn.prepare(
@@ -210,6 +215,11 @@ impl Db {
                 )?;
             }
         }
+        conn.execute(
+            "UPDATE jobs SET agent = 'opencode'
+             WHERE source = 'agent' AND (agent IS NULL OR agent = '')",
+            [],
+        )?;
         Ok(())
     }
 
@@ -417,7 +427,8 @@ impl Db {
                     filter_reasons = ?14,
                     status = CASE WHEN status IN ('applied','dismissed','shortlisted')
                                   THEN status ELSE ?15 END,
-                    origin = COALESCE(?16, origin)
+                    origin = COALESCE(?16, origin),
+                    agent = COALESCE(?17, agent)
                  WHERE id = ?1",
                 params![
                     job.id,
@@ -439,6 +450,7 @@ impl Db {
                     serde_json::to_string(&job.filter_reasons)?,
                     job.status,
                     job.origin,
+                    job.agent,
                 ],
             )?;
             Ok(false)
@@ -446,8 +458,8 @@ impl Db {
             conn.execute(
                 "INSERT INTO jobs (id, source, external_id, company, title, location, remote,
                     salary, url, description, posted_at, first_seen_at, last_seen_at, score,
-                    match_data, status, filter_reason, filter_reasons, applied_at, notes, origin)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
+                    match_data, status, filter_reason, filter_reasons, applied_at, notes, origin, agent)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)",
                 params![
                     job.id,
                     job.source,
@@ -470,6 +482,7 @@ impl Db {
                     job.applied_at,
                     job.notes,
                     job.origin,
+                    job.agent,
                 ],
             )?;
             Ok(true)
@@ -705,6 +718,17 @@ impl Db {
         let changed = conn.execute(
             "UPDATE jobs SET notes = ?2 WHERE id = ?1",
             params![id, note],
+        )?;
+        Ok(changed > 0)
+    }
+
+    /// Records the MCP client that inserted an agent job. The first agent wins.
+    pub fn set_job_agent_if_missing(&self, id: &str, agent: &str) -> AppResult<bool> {
+        let conn = self.lock()?;
+        let changed = conn.execute(
+            "UPDATE jobs SET agent = ?2
+             WHERE id = ?1 AND source = 'agent' AND (agent IS NULL OR agent = '')",
+            params![id, agent],
         )?;
         Ok(changed > 0)
     }
@@ -1147,6 +1171,7 @@ fn row_to_job(r: &Row<'_>) -> rusqlite::Result<Job> {
         id: r.get(0)?,
         source: r.get(1)?,
         origin: r.get(20)?,
+        agent: r.get(21)?,
         external_id: r.get(2)?,
         company: r.get(3)?,
         title: r.get(4)?,
@@ -1273,10 +1298,9 @@ mod tests {
 
         drop(db);
         let db = Db::open(&path).unwrap();
-        assert_eq!(
-            db.get_job("agent-job").unwrap().unwrap().origin.as_deref(),
-            Some("linkedin")
-        );
+        let job = db.get_job("agent-job").unwrap().unwrap();
+        assert_eq!(job.origin.as_deref(), Some("linkedin"));
+        assert_eq!(job.agent.as_deref(), Some("opencode"));
 
         drop(db);
         cleanup(&path);
@@ -1403,6 +1427,7 @@ mod tests {
             id: id.into(),
             source: "test".into(),
             origin: None,
+            agent: None,
             external_id: id.into(),
             company: "Acme".into(),
             title: format!("Engineer {id}"),

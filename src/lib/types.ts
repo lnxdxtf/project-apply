@@ -31,6 +31,8 @@ export interface Job {
   source: string;
   /** Where the posting was found when source is `agent` (e.g. linkedin). */
   origin: string | null;
+  /** MCP client that inserted the posting (opencode, claude, gemini...). */
+  agent: string | null;
   external_id: string;
   company: string;
   title: string;

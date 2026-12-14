@@ -1195,6 +1195,7 @@ fn build_job(
         id: sources::job_id(&normalized.source, &normalized.external_id),
         source: normalized.source.clone(),
         origin,
+        agent: None,
         external_id: normalized.external_id.clone(),
         company: normalized.company,
         title: normalized.title,
