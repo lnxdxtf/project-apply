@@ -9,32 +9,81 @@ over stdio, using the same SQLite database as the desktop app.
 
 1. Open **Settings → Background → Agent access (MCP)** and turn on
    **Agent access (MCP)**.
-2. Keep **Allow writes** on if the agent should insert jobs or change statuses
-   and notes. With writes off, only read tools work.
+2. Keep **Allow writes** on if the agent should insert jobs, change statuses,
+   add notes or remove jobs. With writes off, only read tools work.
 3. Keep **Notify when agents add jobs** on to get a Windows toast and the app
    notification sound when an agent inserts roles.
-4. Register the server in your agent. The installed binary lives at
-   `%LOCALAPPDATA%\Project Apply\project-apply.exe`.
 
-For OpenCode (PowerShell; in `cmd.exe` use `%LOCALAPPDATA%`):
+## Client setup
+
+The installed binary is `%LOCALAPPDATA%\Project Apply\project-apply.exe`
+(PowerShell: `$env:LOCALAPPDATA\Project Apply\project-apply.exe`). Replace
+`<you>` below with your Windows user name; the app must have run at least once.
+
+### OpenCode
+
+CLI (PowerShell; in `cmd.exe` use `%LOCALAPPDATA%`):
 
 ```powershell
 opencode mcp add project-apply --global -- "$env:LOCALAPPDATA\Project Apply\project-apply.exe" mcp
 ```
 
-For other clients, configure a stdio server with that command and the single
-argument `mcp`:
+Or in `~/.config/opencode/opencode.jsonc`:
+
+```jsonc
+"mcp": {
+  "servers": {
+    "project-apply": {
+      "type": "local",
+      "command": [
+        "C:\\Users\\<you>\\AppData\\Local\\Project Apply\\project-apply.exe",
+        "mcp"
+      ]
+    }
+  }
+}
+```
+
+Verify with `opencode mcp list` (`project-apply connected`).
+
+### Claude Desktop
+
+Config file: `%APPDATA%\Claude\claude_desktop_config.json`. With the Microsoft
+Store/MSIX build, open **Settings → Developer → Edit Config** (the file lives
+under `%LOCALAPPDATA%\Claude-Data\...`).
+
+Merge this with the existing JSON, then fully quit and reopen Claude Desktop:
 
 ```json
 {
   "mcpServers": {
     "project-apply": {
-      "command": "C:\\Users\\you\\AppData\\Local\\Project Apply\\project-apply.exe",
+      "command": "C:\\Users\\<you>\\AppData\\Local\\Project Apply\\project-apply.exe",
       "args": ["mcp"]
     }
   }
 }
 ```
+
+The server appears in the tools/connectors menu in a new conversation.
+
+### Codex
+
+CLI:
+
+```powershell
+codex mcp add project-apply -- "$env:LOCALAPPDATA\Project Apply\project-apply.exe" mcp
+```
+
+Or in `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.project-apply]
+command = "C:\\Users\\<you>\\AppData\\Local\\Project Apply\\project-apply.exe"
+args = ["mcp"]
+```
+
+Verify with `/mcp` inside a Codex session.
 
 The server can also be pointed at another database file with
 `project-apply.exe mcp --db <path>`.

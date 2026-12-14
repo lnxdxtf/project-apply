@@ -114,7 +114,7 @@ Cursor, ...) pode usar o banco local **sem API key**. Os agentes podem:
 
 Os resultados são JSON, então cada cliente exibe do jeito dele. Ative em
 **Settings → Background → Agent access (MCP)**; setup e permissões estão em
-[docs/MCP.md](docs/MCP.md).
+[docs/MCP.md](docs/MCP.md), com exemplos de OpenCode, Claude Desktop e Codex.
 
 ## Quick start
 
