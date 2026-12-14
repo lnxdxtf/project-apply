@@ -41,6 +41,9 @@ const showCompany = computed(() => {
 
 const isBoard = computed(() => BOARD_SOURCES.has(board.value));
 
+/** Where an agent found the posting (linkedin, gupy, company domain). */
+const origin = computed(() => (props.job.origin ?? '').trim().toLowerCase());
+
 const band = computed(() => scoreBand(props.job.score));
 const scoreClass = computed(() => {
   if (props.job.status === 'filtered_out') return 'text-paper';
@@ -334,11 +337,25 @@ function onToggle(event: Event) {
         data-testid="job-source"
       >
         <span
-          class="truncate"
-          :class="isBoard ? 'text-lime' : 'text-blue'"
-          data-testid="job-board"
-          >{{ board }}</span
+          class="flex min-w-0 items-center gap-1"
+          data-testid="job-provenance"
         >
+          <span
+            class="min-w-0 truncate"
+            :class="isBoard || board === 'agent' ? 'text-lime' : 'text-blue'"
+            data-testid="job-board"
+            >{{ board }}</span
+          >
+          <template v-if="origin">
+            <span class="shrink-0 text-dim" aria-hidden="true">/</span>
+            <span
+              class="min-w-0 truncate text-blue"
+              :title="`via ${origin}`"
+              data-testid="job-origin"
+              >{{ origin }}</span
+            >
+          </template>
+        </span>
         <span
           class="truncate normal-case text-[11px] tracking-[0.03em] text-amber"
           :title="job.company"

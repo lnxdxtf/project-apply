@@ -47,6 +47,7 @@ function demoSkills(text: string): string[] {
 function job(partial: Partial<Job> & Pick<Job, 'id' | 'company' | 'title' | 'score'>): Job {
   return {
     source: 'ashby',
+    origin: null,
     external_id: partial.id,
     location: 'Remote',
     remote: true,
@@ -126,6 +127,7 @@ const defaultSettings = (): Settings => ({
     enabled: false,
     allow_writes: true,
     max_upsert: 50,
+    notify: true,
   },
   search: {
     enabled: true,

@@ -117,6 +117,7 @@ const draft = reactive<Settings>({
     enabled: false,
     allow_writes: true,
     max_upsert: 50,
+    notify: true,
   },
 });
 
@@ -1393,6 +1394,24 @@ watch(
           data-testid="mcp-writes-toggle"
           :disabled="!draft.mcp.enabled"
           @click="draft.mcp.allow_writes = !draft.mcp.allow_writes"
+        ></button>
+      </div>
+      <div class="flex items-center justify-between gap-4 border-t border-white/8 pt-3">
+        <div>
+          <b class="block text-[12px] font-medium">Notify when agents add jobs</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
+            >WINDOWS TOAST + NOTIFICATION SOUND</small
+          >
+        </div>
+        <button
+          type="button"
+          class="dk-toggle"
+          :class="{ on: draft.mcp.notify }"
+          :aria-pressed="draft.mcp.notify"
+          aria-label="Notify when agents add jobs"
+          data-testid="mcp-notify-toggle"
+          :disabled="!draft.mcp.enabled"
+          @click="draft.mcp.notify = !draft.mcp.notify"
         ></button>
       </div>
       <div class="flex items-center justify-between gap-4 border-t border-white/8 pt-3">

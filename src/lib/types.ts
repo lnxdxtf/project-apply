@@ -29,6 +29,8 @@ export type JobStatus = 'new' | 'filtered_out' | 'shortlisted' | 'applied' | 'di
 export interface Job {
   id: string;
   source: string;
+  /** Where the posting was found when source is `agent` (e.g. linkedin). */
+  origin: string | null;
   external_id: string;
   company: string;
   title: string;
@@ -219,6 +221,8 @@ export interface McpSettings {
   allow_writes: boolean;
   /** Maximum jobs accepted in one upsert_jobs call. */
   max_upsert: number;
+  /** Show a toast + notification sound when agents insert jobs. */
+  notify: boolean;
 }
 
 export interface Settings {
