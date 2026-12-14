@@ -81,7 +81,7 @@ async function ensureBrowser() {
     ],
     { stdout: 'ignore', stderr: 'ignore' }
   );
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 150; i++) {
     if (await httpOk(`http://127.0.0.1:${PORT}/json/version`)) return proc;
     await Bun.sleep(200);
   }
@@ -89,8 +89,17 @@ async function ensureBrowser() {
 }
 
 const server = await ensureServer();
-const browserProc = await ensureBrowser();
-const cdp = await Cdp.connect(PORT);
+let browserProc: ReturnType<typeof Bun.spawn> | null = null;
+let cdp: Cdp;
+try {
+  browserProc = await ensureBrowser();
+  cdp = await Cdp.connect(PORT);
+} catch (err) {
+  killTree(server);
+  killTree(browserProc);
+  console.error(`smoke setup failed: ${err instanceof Error ? err.message : String(err)}`);
+  process.exit(1);
+}
 
 const STORAGE_KEY = 'project-apply-demo-v2';
 
