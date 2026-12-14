@@ -122,6 +122,11 @@ const defaultSettings = (): Settings => ({
   system: {
     autostart: true,
   },
+  mcp: {
+    enabled: false,
+    allow_writes: true,
+    max_upsert: 50,
+  },
   search: {
     enabled: true,
     run_with_worker: false,
