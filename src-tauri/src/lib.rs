@@ -4,6 +4,7 @@ mod commands;
 mod db;
 mod error;
 mod keychain;
+mod mcp;
 mod models;
 mod profile;
 mod score;
@@ -98,6 +99,16 @@ fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // `project-apply mcp` runs the stdio MCP server without starting the GUI.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(|arg| arg == "mcp").unwrap_or(false) {
+        if let Err(err) = mcp::run_cli(&args[1..]) {
+            eprintln!("project-apply mcp: {err}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             // A second launch focuses the running window (autostart duplicates
@@ -220,7 +231,8 @@ pub fn run() {
             {
                 let _ = window.show();
             }
-            worker::spawn_scheduler(app.handle().clone(), state);
+            worker::spawn_scheduler(app.handle().clone(), state.clone());
+            worker::spawn_agent_watcher(app.handle().clone(), state);
             Ok(())
         })
         .on_window_event(|window, event| {

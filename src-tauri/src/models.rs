@@ -1,3 +1,4 @@
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// A job as returned by a source, before scoring/filtering/persistence.
@@ -17,7 +18,7 @@ pub struct NormalizedJob {
     pub collected_from: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, Default)]
 pub struct ScoreBreakdown {
     pub total: f32,
     /// 0..1 — role, seniority, remote and recency alignment.
@@ -52,10 +53,16 @@ pub struct ScoreBreakdown {
     pub no_profile: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Job {
     pub id: String,
     pub source: String,
+    /// Where the posting was found when the source is `agent` (e.g. "linkedin").
+    #[serde(default)]
+    pub origin: Option<String>,
+    /// MCP client that inserted the posting (opencode, claude, gemini...).
+    #[serde(default)]
+    pub agent: Option<String>,
     pub external_id: String,
     pub company: String,
     pub title: String,
@@ -92,7 +99,7 @@ pub struct LogEntry {
     pub updated_at: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, Default)]
 pub struct SourceSummary {
     pub source: String,
     pub ok: bool,
@@ -100,7 +107,31 @@ pub struct SourceSummary {
     pub error: Option<String>,
 }
 
+/// One write performed by the MCP server, drained by the running app.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct AgentEvent {
+    pub id: i64,
+    pub ts: String,
+    /// jobs_upserted | job_status | job_note
+    pub kind: String,
+    pub origin: Option<String>,
+    pub inserted: i64,
+    pub updated: i64,
+    pub duplicates: i64,
+    pub rejected: i64,
+}
+
+/// Aggregated agent activity emitted to the frontend and used by notifications.
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct AgentJobsSummary {
+    pub inserted: u32,
+    pub updated: u32,
+    pub duplicates: u32,
+    pub rejected: u32,
+    pub origins: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, Default)]
 pub struct RunSummary {
     pub run_id: i64,
     pub trigger: String,
@@ -141,7 +172,7 @@ pub struct JobsQuery {
     pub blocked_keywords: Option<Vec<String>>,
 }
 
-#[derive(Debug, Clone, Serialize, Default)]
+#[derive(Debug, Clone, Serialize, JsonSchema, Default)]
 pub struct Stats {
     pub total: i64,
     pub new: i64,

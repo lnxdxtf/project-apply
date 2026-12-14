@@ -113,6 +113,12 @@ const draft = reactive<Settings>({
   system: {
     autostart: true,
   },
+  mcp: {
+    enabled: false,
+    allow_writes: true,
+    max_upsert: 50,
+    notify: true,
+  },
 });
 
 const addInput = ref<Record<string, string>>({});
@@ -244,6 +250,7 @@ function reset() {
   };
   draft.notifications = { ...source.notifications };
   draft.system = { ...source.system };
+  draft.mcp = { ...source.mcp };
   addInput.value = {};
   autosave.value = 'idle';
   void nextTick(() => {
@@ -1351,6 +1358,80 @@ watch(
           @click="draft.system.autostart = !draft.system.autostart"
         ></button>
       </div>
+    </div>
+
+    <div class="mt-3 flex flex-col gap-3 border border-white/8 bg-surface p-4">
+      <div class="flex items-center justify-between gap-4">
+        <div>
+          <b class="block text-[13px] font-medium">Agent access (MCP)</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
+            >LOCAL STDIO SERVER FOR OPENCODE AND OTHER MCP CLIENTS · NO API KEY</small
+          >
+        </div>
+        <button
+          type="button"
+          class="dk-toggle"
+          :class="{ on: draft.mcp.enabled }"
+          :aria-pressed="draft.mcp.enabled"
+          aria-label="Agent access (MCP)"
+          data-testid="mcp-enabled-toggle"
+          @click="draft.mcp.enabled = !draft.mcp.enabled"
+        ></button>
+      </div>
+      <div class="flex items-center justify-between gap-4 border-t border-white/8 pt-3">
+        <div>
+          <b class="block text-[12px] font-medium">Allow writes</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
+            >UPSERT JOBS, STATUS AND NOTES · READ TOOLS STAY ON</small
+          >
+        </div>
+        <button
+          type="button"
+          class="dk-toggle"
+          :class="{ on: draft.mcp.allow_writes }"
+          :aria-pressed="draft.mcp.allow_writes"
+          aria-label="Allow MCP writes"
+          data-testid="mcp-writes-toggle"
+          :disabled="!draft.mcp.enabled"
+          @click="draft.mcp.allow_writes = !draft.mcp.allow_writes"
+        ></button>
+      </div>
+      <div class="flex items-center justify-between gap-4 border-t border-white/8 pt-3">
+        <div>
+          <b class="block text-[12px] font-medium">Notify when agents add jobs</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
+            >WINDOWS TOAST + NOTIFICATION SOUND</small
+          >
+        </div>
+        <button
+          type="button"
+          class="dk-toggle"
+          :class="{ on: draft.mcp.notify }"
+          :aria-pressed="draft.mcp.notify"
+          aria-label="Notify when agents add jobs"
+          data-testid="mcp-notify-toggle"
+          :disabled="!draft.mcp.enabled"
+          @click="draft.mcp.notify = !draft.mcp.notify"
+        ></button>
+      </div>
+      <div class="flex items-center justify-between gap-4 border-t border-white/8 pt-3">
+        <div>
+          <b class="block text-[12px] font-medium">Max jobs per upsert</b>
+          <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
+            >UPPER LIMIT FOR A SINGLE upsert_jobs CALL (1–200)</small
+          >
+        </div>
+        <input
+          v-model.number="draft.mcp.max_upsert"
+          type="number"
+          min="1"
+          max="200"
+          step="1"
+          class="w-[70px] border border-white/18 bg-transparent px-1.5 py-[3px] text-right font-mono text-[11px] outline-none focus:border-blue"
+          data-testid="mcp-max-upsert"
+        />
+      </div>
+      <code class="block overflow-x-auto font-mono text-[10px] text-dim">project-apply.exe mcp</code>
     </div>
 
     </SettingsSection>

@@ -29,6 +29,10 @@ export type JobStatus = 'new' | 'filtered_out' | 'shortlisted' | 'applied' | 'di
 export interface Job {
   id: string;
   source: string;
+  /** Where the posting was found when source is `agent` (e.g. linkedin). */
+  origin: string | null;
+  /** MCP client that inserted the posting (opencode, claude, gemini...). */
+  agent: string | null;
   external_id: string;
   company: string;
   title: string;
@@ -212,6 +216,17 @@ export interface SystemSettings {
   autostart: boolean;
 }
 
+export interface McpSettings {
+  /** Master switch for the local stdio MCP server. */
+  enabled: boolean;
+  /** Allow write tools (job ingestion, statuses, notes). */
+  allow_writes: boolean;
+  /** Maximum jobs accepted in one upsert_jobs call. */
+  max_upsert: number;
+  /** Show a toast + notification sound when agents insert jobs. */
+  notify: boolean;
+}
+
 export interface Settings {
   sources: SourcesSettings;
   schedule: ScheduleSettings;
@@ -220,6 +235,7 @@ export interface Settings {
   scoring: ScoringSettings;
   notifications: NotificationsSettings;
   system: SystemSettings;
+  mcp: McpSettings;
 }
 
 export interface Profile {
