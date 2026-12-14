@@ -88,7 +88,7 @@ SQLite (local) → live dashboard
 | Desktop notifications with daily cap | ✅ |
 | Tray, autostart and single instance | ✅ |
 | Auto-update | ✅ (unsigned) |
-| MCP server for AI agents (search, insert, curate jobs) | ✅ |
+| MCP server for AI agents (search, add, curate, remove) | ✅ |
 | Code signing | ⏳ certificate |
 | Multiple CV profiles | 🔜 |
 | Full-text search | 🔜 |
@@ -100,6 +100,21 @@ Grab the latest Windows installer from
 [GitHub Releases](https://github.com/lnxdxtf/project-apply/releases/latest).
 The build is unsigned, so SmartScreen shows a warning until a certificate is
 available. Installed copies update themselves from the same releases.
+
+## Agent access (MCP)
+
+Project Apply ships a local [MCP](https://modelcontextprotocol.io) server over
+stdio, so any MCP-capable agent (OpenCode, Claude Code, Codex, Cursor, ...) can
+use the local database **without an API key**. Agents can:
+
+- search and read jobs, stats, profile summary and sources;
+- add postings they find elsewhere — validated, deduplicated and scored locally;
+- curate with statuses and notes;
+- permanently remove jobs when asked.
+
+Results are JSON, so each client renders them in its own UI. Enable it in
+**Settings → Background → Agent access (MCP)**; setup and permissions are in
+[docs/MCP.md](docs/MCP.md).
 
 ## Quick start
 

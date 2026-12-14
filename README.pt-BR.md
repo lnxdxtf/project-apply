@@ -88,7 +88,7 @@ SQLite local → dashboard ao vivo
 | Notificações desktop com cap diário | ✅ |
 | Bandeja, autostart e single instance | ✅ |
 | Auto-update | ✅ (unsigned) |
-| Servidor MCP para agentes (buscar, inserir, curar vagas) | ✅ |
+| Servidor MCP para agentes (buscar, adicionar, curar, remover) | ✅ |
 | Code signing | ⏳ certificado |
 | Múltiplos perfis de CV | 🔜 |
 | Busca full-text | 🔜 |
@@ -100,6 +100,21 @@ Baixe o instalador mais recente para Windows em
 [GitHub Releases](https://github.com/lnxdxtf/project-apply/releases/latest).
 O build é sem assinatura, então o SmartScreen mostra um aviso até existir um
 certificado. Cópias instaladas se atualizam pelas mesmas releases.
+
+## Acesso de agentes (MCP)
+
+O Project Apply inclui um servidor [MCP](https://modelcontextprotocol.io) local
+via stdio, então qualquer agente compatível (OpenCode, Claude Code, Codex,
+Cursor, ...) pode usar o banco local **sem API key**. Os agentes podem:
+
+- buscar e ler vagas, stats, resumo do perfil e fontes;
+- adicionar vagas encontradas fora do app — validadas, deduplicadas e pontuadas localmente;
+- curar com status e notas;
+- remover vagas permanentemente quando for pedido.
+
+Os resultados são JSON, então cada cliente exibe do jeito dele. Ative em
+**Settings → Background → Agent access (MCP)**; setup e permissões estão em
+[docs/MCP.md](docs/MCP.md).
 
 ## Quick start
 
