@@ -114,7 +114,7 @@ use the local database **without an API key**. Agents can:
 
 Results are JSON, so each client renders them in its own UI. Enable it in
 **Settings → Background → Agent access (MCP)**; setup and permissions are in
-[docs/MCP.md](docs/MCP.md).
+[docs/MCP.md](docs/MCP.md), including OpenCode, Claude Desktop and Codex examples.
 
 ## Quick start
 
