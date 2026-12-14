@@ -11,7 +11,9 @@ over stdio, using the same SQLite database as the desktop app.
    **Agent access (MCP)**.
 2. Keep **Allow writes** on if the agent should insert jobs or change statuses
    and notes. With writes off, only read tools work.
-3. Register the server in your agent. The installed binary lives at
+3. Keep **Notify when agents add jobs** on to get a Windows toast and the app
+   notification sound when an agent inserts roles.
+4. Register the server in your agent. The installed binary lives at
    `%LOCALAPPDATA%\Project Apply\project-apply.exe`.
 
 For OpenCode (PowerShell; in `cmd.exe` use `%LOCALAPPDATA%`):
@@ -80,18 +82,19 @@ Results include `total`, `count`, `offset` and `next_offset` for pagination.
 
 ```json
 {
-  "origin": "opencode",
+  "origin": "linkedin",
   "jobs": [
     {
       "title": "Senior Rust Engineer",
       "company": "Acme",
-      "url": "https://example.com/jobs/1",
+      "url": "https://www.linkedin.com/jobs/view/123",
       "description": "Rust and TypeScript backend role...",
       "location": "Remote",
       "remote": true,
       "salary": "USD 120k-160k",
       "posted_at": "2026-12-01",
-      "external_id": "optional-source-id"
+      "external_id": "optional-source-id",
+      "origin": "linkedin"
     }
   ]
 }
@@ -100,6 +103,10 @@ Results include `total`, `count`, `offset` and `next_offset` for pagination.
 - `title`, `company` and `url` are required; URLs must be `http(s)` without
   embedded credentials.
 - `posted_at` accepts RFC 3339 or `YYYY-MM-DD`.
+- `origin` is where the posting was found. It can be set per batch or per job;
+  when omitted it is inferred from the URL (`linkedin.com` → `linkedin`,
+  `gupy.io` → `gupy`, `careers.acme.com` → `acme`). Existing agent jobs are
+  backfilled the same way on startup.
 - The batch limit is controlled by `mcp.max_upsert` (default 50, hard cap 200).
 - The job is scored with the same engine and CV used by the worker.
 - Jobs that do not pass the current rules are stored as `filtered_out` with
@@ -112,6 +119,19 @@ Results include `total`, `count`, `offset` and `next_offset` for pagination.
 Each item returns `inserted`, `updated`, `duplicate` or `rejected` with the
 job id, score, coverage, gaps and filter reasons.
 
+## Real-time updates and notifications
+
+Every MCP write records an `agent_events` row. The desktop app polls for pending
+events once per second, so inserts, statuses and notes show up without a reload:
+
+- the jobs list, stats strip and "new since last visit" banner refresh live;
+- a new agent job shows `AGENT / <origin>` on the source line, with the company
+  below (same row height as every other job);
+- when `mcp.notify` is on, the app shows a Windows toast and plays the same
+  notification sound as the worker: `Agent added N job(s)`, with the origin.
+
+Events that arrive while the app is closed are processed on the next start.
+
 ## Permissions and security
 
 - **stdio only**: no network port, no token. The spawning client runs as your
@@ -121,6 +141,8 @@ job id, score, coverage, gaps and filter reasons.
 - **Writes gated**: `upsert_jobs`, `set_job_status` and `add_note` require
   **Allow writes**.
 - **Audit**: write operations are appended to the app Logs with scope `mcp`.
+- **Live refresh**: MCP writes go through `agent_events`, which the app drains
+  once per second (no manual reload).
 - **No raw SQL, no filesystem tools, no secrets.** Contact details and raw CV
   text are not exposed by `get_profile_summary`.
 - The database uses SQLite WAL, so the MCP process and the open app can read and

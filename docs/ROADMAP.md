@@ -43,7 +43,7 @@
 - Bilingual README.
 - MIT license.
 - Architecture, sources, development, release and roadmap docs.
-- 75 Rust tests, typecheck, clippy and smoke passing.
+- 79 Rust tests, typecheck, clippy and smoke passing.
 
 ## Phase 5 — completed
 
@@ -75,8 +75,10 @@
 - ✅ Read tools: `get_stats`, `search_jobs`, `get_job`, `get_profile_summary`, `list_sources`.
 - ✅ Write tools: `upsert_jobs`, `set_job_status`, `add_note`.
 - ✅ Agent-inserted jobs are validated, deduplicated, scored and kept as `filtered_out` instead of dropped.
-- ✅ Settings → Background → Agent access (MCP) with master switch, write gate and batch limit.
-- ✅ Stdio end-to-end test and unit tests (75 Rust tests).
+- ✅ Origin provenance (`linkedin`, `gupy`, company domains) inferred from the URL and shown as `AGENT / ORIGIN`.
+- ✅ `agent_events` bridge keeps the dashboard live and triggers a toast + notification sound.
+- ✅ Settings → Background → Agent access (MCP) with master switch, write gate, batch limit and agent notifications.
+- ✅ Stdio end-to-end test and unit tests (79 Rust tests).
 - ⏳ Apply automation (ATS recipes, approval window, allowlist) is deferred.
 
 ## Future ideas
