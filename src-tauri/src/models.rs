@@ -1,3 +1,4 @@
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// A job as returned by a source, before scoring/filtering/persistence.
@@ -17,7 +18,7 @@ pub struct NormalizedJob {
     pub collected_from: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, Default)]
 pub struct ScoreBreakdown {
     pub total: f32,
     /// 0..1 — role, seniority, remote and recency alignment.
@@ -52,7 +53,7 @@ pub struct ScoreBreakdown {
     pub no_profile: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Job {
     pub id: String,
     pub source: String,
@@ -92,7 +93,7 @@ pub struct LogEntry {
     pub updated_at: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, Default)]
 pub struct SourceSummary {
     pub source: String,
     pub ok: bool,
@@ -100,7 +101,7 @@ pub struct SourceSummary {
     pub error: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, Default)]
 pub struct RunSummary {
     pub run_id: i64,
     pub trigger: String,
@@ -141,7 +142,7 @@ pub struct JobsQuery {
     pub blocked_keywords: Option<Vec<String>>,
 }
 
-#[derive(Debug, Clone, Serialize, Default)]
+#[derive(Debug, Clone, Serialize, JsonSchema, Default)]
 pub struct Stats {
     pub total: i64,
     pub new: i64,

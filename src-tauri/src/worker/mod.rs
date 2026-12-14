@@ -16,7 +16,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::AppState;
 use crate::db::Db;
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 use crate::models::{
     Job, LogEntry, NormalizedJob, RunSummary, SourceLogEntry, SourceSummary, WorkerStatus,
 };
@@ -315,9 +315,9 @@ async fn run_cycle_inner(app: &AppHandle, state: &Arc<AppState>, trigger: &str) 
                         duplicates += 1;
                         continue;
                     }
-                    match build_job(db, job, profile.as_ref(), &settings) {
+                    match build_job(db, job, profile.as_ref(), &settings, false) {
                         Ok(BuildOutcome::Dropped) => filtered += 1,
-                        Ok(BuildOutcome::Duplicate) => updated += 1,
+                        Ok(BuildOutcome::Duplicate { .. }) => updated += 1,
                         Ok(BuildOutcome::Ready(job)) => ready.push(*job),
                         Err(err) => {
                             summary.errors += 1;
@@ -1154,7 +1154,7 @@ enum PersistOutcome {
 
 enum BuildOutcome {
     Dropped,
-    Duplicate,
+    Duplicate { id: Option<String> },
     Ready(Box<Job>),
 }
 
@@ -1163,6 +1163,7 @@ fn build_job(
     normalized: NormalizedJob,
     profile: Option<&crate::profile::Profile>,
     settings: &crate::settings::Settings,
+    keep_filtered: bool,
 ) -> AppResult<BuildOutcome> {
     let breakdown = score_job(profile, &normalized, &settings.scoring);
     let mut reasons = apply_filters(&normalized, &settings.filters, &settings.search.terms);
@@ -1172,9 +1173,10 @@ fn build_job(
             breakdown.total, settings.filters.min_score
         ));
     }
-    if reasons
-        .iter()
-        .any(|reason| reason == crate::score::OUTSIDE_SEARCH_TERMS)
+    if !keep_filtered
+        && reasons
+            .iter()
+            .any(|reason| reason == crate::score::OUTSIDE_SEARCH_TERMS)
     {
         return Ok(BuildOutcome::Dropped);
     }
@@ -1215,10 +1217,41 @@ fn build_job(
             job.salary.as_deref(),
             job.description.as_deref(),
         )?;
-        return Ok(BuildOutcome::Duplicate);
+        return Ok(BuildOutcome::Duplicate { id: Some(existing) });
     }
 
     Ok(BuildOutcome::Ready(Box::new(job)))
+}
+
+/// Result of ingesting a job from an external agent (MCP `upsert_jobs`).
+pub enum IngestOutcome {
+    Inserted(Box<Job>),
+    Updated(Box<Job>),
+    Duplicate { id: Option<String> },
+}
+
+/// Ingests a job supplied by an external agent. Unlike the worker path,
+/// postings outside the search terms are kept as `filtered_out` instead of
+/// being dropped.
+pub fn ingest_job(
+    db: &Db,
+    normalized: NormalizedJob,
+    profile: Option<&crate::profile::Profile>,
+    settings: &crate::settings::Settings,
+) -> AppResult<IngestOutcome> {
+    match build_job(db, normalized, profile, settings, true)? {
+        BuildOutcome::Dropped => Err(AppError("job was dropped by filters".into())),
+        BuildOutcome::Duplicate { id } => Ok(IngestOutcome::Duplicate { id }),
+        BuildOutcome::Ready(job) => {
+            let job = *job;
+            let inserted = db.upsert_job(&job)?;
+            if inserted {
+                Ok(IngestOutcome::Inserted(Box::new(job)))
+            } else {
+                Ok(IngestOutcome::Updated(Box::new(job)))
+            }
+        }
+    }
 }
 
 fn persist_job(
@@ -1227,9 +1260,9 @@ fn persist_job(
     profile: Option<&crate::profile::Profile>,
     settings: &crate::settings::Settings,
 ) -> AppResult<PersistOutcome> {
-    match build_job(db, normalized, profile, settings)? {
+    match build_job(db, normalized, profile, settings, false)? {
         BuildOutcome::Dropped => Ok(PersistOutcome::Dropped),
-        BuildOutcome::Duplicate => Ok(PersistOutcome::Duplicate),
+        BuildOutcome::Duplicate { .. } => Ok(PersistOutcome::Duplicate),
         BuildOutcome::Ready(job) => {
             let filtered = job.status == "filtered_out";
             let inserted = db.upsert_job(&job)?;

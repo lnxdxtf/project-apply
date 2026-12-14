@@ -498,10 +498,14 @@ impl Db {
         if let Some(status) = query
             .status
             .as_ref()
-            .filter(|s| !s.is_empty() && *s != "all")
+            .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("all"))
         {
-            sql.push_str(" AND status = ?");
-            args.push(Value::Text(status.clone()));
+            if status.eq_ignore_ascii_case("active") {
+                sql.push_str(" AND status IN ('new', 'shortlisted', 'applied')");
+            } else {
+                sql.push_str(" AND status = ?");
+                args.push(Value::Text(status.clone()));
+            }
         }
         if let Some(min) = query.min_score {
             sql.push_str(" AND score >= ?");
@@ -644,6 +648,30 @@ impl Db {
             params![id, status, applied_at],
         )?;
         Ok(())
+    }
+
+    /// Replaces (or clears) the note attached to a job. Returns false if the job does not exist.
+    pub fn set_job_note(&self, id: &str, note: Option<&str>) -> AppResult<bool> {
+        let conn = self.lock()?;
+        let changed = conn.execute(
+            "UPDATE jobs SET notes = ?2 WHERE id = ?1",
+            params![id, note],
+        )?;
+        Ok(changed > 0)
+    }
+
+    /// Job count per source, used by the MCP `list_sources` tool.
+    pub fn source_counts(&self) -> AppResult<Vec<(String, i64)>> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            "SELECT source, COUNT(*) FROM jobs
+             GROUP BY source
+             ORDER BY COUNT(*) DESC, source ASC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
     /// Keyset-paginated rows for rescoring. Keeps memory bounded and selects

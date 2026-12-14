@@ -11,6 +11,29 @@ pub struct Settings {
     pub scoring: Scoring,
     pub notifications: Notifications,
     pub system: SystemSettings,
+    pub mcp: McpSettings,
+}
+
+/// Local MCP server access for external agents (`project-apply mcp`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct McpSettings {
+    /// Master switch for the stdio MCP server. Off by default.
+    pub enabled: bool,
+    /// Allow write tools (job ingestion, statuses, notes). Reads stay available when false.
+    pub allow_writes: bool,
+    /// Maximum number of jobs accepted in one `upsert_jobs` call.
+    pub max_upsert: u32,
+}
+
+impl Default for McpSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            allow_writes: true,
+            max_upsert: 50,
+        }
+    }
 }
 
 /// Boolean discovery through SerpAPI, restricted to ATS domains whose
