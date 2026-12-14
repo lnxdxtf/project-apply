@@ -43,7 +43,7 @@
 - Bilingual README.
 - MIT license.
 - Architecture, sources, development, release and roadmap docs.
-- 79 Rust tests, typecheck, clippy and smoke passing.
+- 80 Rust tests, typecheck, clippy and smoke passing.
 
 ## Phase 5 — completed
 
@@ -73,13 +73,13 @@
 
 - ✅ `project-apply mcp` stdio server built on `rmcp`, using the local SQLite database.
 - ✅ Read tools: `get_stats`, `search_jobs`, `get_job`, `get_profile_summary`, `list_sources`.
-- ✅ Write tools: `upsert_jobs`, `set_job_status`, `add_note`.
+- ✅ Write tools: `upsert_jobs`, `set_job_status`, `add_note`, `remove_job` (hard delete).
 - ✅ Agent-inserted jobs are validated, deduplicated, scored and kept as `filtered_out` instead of dropped.
 - ✅ Origin provenance (`linkedin`, `gupy`, company domains) inferred from the URL and shown as `AGENT / ORIGIN`.
 - ✅ Agent name captured from the MCP handshake and rendered on a reserved first source line.
 - ✅ `agent_events` bridge keeps the dashboard live and triggers a toast + notification sound.
 - ✅ Settings → Background → Agent access (MCP) with master switch, write gate, batch limit and agent notifications.
-- ✅ Stdio end-to-end test and unit tests (79 Rust tests).
+- ✅ Stdio end-to-end test and unit tests (80 Rust tests).
 - ⏳ Apply automation (ATS recipes, approval window, allowlist) is deferred.
 
 ## Future ideas

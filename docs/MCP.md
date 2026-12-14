@@ -77,6 +77,7 @@ Results include `total`, `count`, `offset` and `next_offset` for pagination.
 | `upsert_jobs` | validates, deduplicates, scores and stores jobs supplied by the agent |
 | `set_job_status` | sets `new`, `shortlisted`, `applied` or `dismissed`; `applied` records a timestamp |
 | `add_note` | sets or clears a note (max 5000 characters) |
+| `remove_job` | **permanently deletes** a stored job (hard delete, cannot be undone) |
 
 ### `upsert_jobs` input
 
@@ -149,6 +150,8 @@ Events that arrive while the app is closed are processed on the next start.
 - **Audit**: write operations are appended to the app Logs with scope `mcp`.
 - **Live refresh**: MCP writes go through `agent_events`, which the app drains
   once per second (no manual reload).
+- **`remove_job` is destructive**: it deletes the row permanently. Prefer
+  `set_job_status` with `dismissed` when a reversible removal is enough.
 - **No raw SQL, no filesystem tools, no secrets.** Contact details and raw CV
   text are not exposed by `get_profile_summary`.
 - The database uses SQLite WAL, so the MCP process and the open app can read and

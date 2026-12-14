@@ -107,6 +107,11 @@ pub struct AddNoteInput {
     pub note: String,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct RemoveJobInput {
+    pub id: String,
+}
+
 // ----------------------------------------------------------------- outputs
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -301,6 +306,12 @@ pub struct SetJobStatusOutput {
 pub struct AddNoteOutput {
     pub id: String,
     pub note: Option<String>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct RemoveJobOutput {
+    pub id: String,
+    pub removed: bool,
 }
 
 // -------------------------------------------------------------- validation

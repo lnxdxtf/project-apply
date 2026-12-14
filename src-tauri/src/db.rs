@@ -1056,6 +1056,13 @@ impl Db {
         Ok(removed as i64)
     }
 
+    /// Permanently deletes one job. Used by the MCP `remove_job` tool.
+    pub fn delete_job(&self, id: &str) -> AppResult<bool> {
+        let conn = self.lock()?;
+        let removed = conn.execute("DELETE FROM jobs WHERE id = ?1", params![id])?;
+        Ok(removed > 0)
+    }
+
     /// Drops jobs that no longer match the search terms. Jobs with a manual
     /// status (applied/shortlisted/dismissed) are always preserved.
     pub fn purge_outside_search_terms(&self) -> AppResult<i64> {
