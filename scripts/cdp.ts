@@ -124,7 +124,7 @@ export class Cdp {
       await this.send('Page.navigate', { url });
     }
     await loaded;
-    await this.waitFor('document.readyState === "complete"');
+    await this.waitFor('document.readyState === "complete"', 20_000);
   }
 
   /** Anexa a uma página já aberta (ex.: o webview do Tauri). */
