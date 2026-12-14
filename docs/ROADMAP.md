@@ -43,7 +43,7 @@
 - Bilingual README.
 - MIT license.
 - Architecture, sources, development, release and roadmap docs.
-- 72 Rust tests, typecheck, clippy and smoke passing.
+- 75 Rust tests, typecheck, clippy and smoke passing.
 
 ## Phase 5 — completed
 
@@ -68,6 +68,16 @@
 - ✅ Manual check in Settings + silent check at boot.
 - ✅ Release workflow with updater artifacts and `latest.json`.
 - ⏳ Code signing when a Windows certificate is available.
+
+## Phase 6 — MCP server (read + write)
+
+- ✅ `project-apply mcp` stdio server built on `rmcp`, using the local SQLite database.
+- ✅ Read tools: `get_stats`, `search_jobs`, `get_job`, `get_profile_summary`, `list_sources`.
+- ✅ Write tools: `upsert_jobs`, `set_job_status`, `add_note`.
+- ✅ Agent-inserted jobs are validated, deduplicated, scored and kept as `filtered_out` instead of dropped.
+- ✅ Settings → Background → Agent access (MCP) with master switch, write gate and batch limit.
+- ✅ Stdio end-to-end test and unit tests (75 Rust tests).
+- ⏳ Apply automation (ATS recipes, approval window, allowlist) is deferred.
 
 ## Future ideas
 

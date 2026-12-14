@@ -84,6 +84,12 @@ SQLite lives in `%APPDATA%\com.projectapply.desktop\project-apply.sqlite3`.
 
 The SerpAPI key is stored in the Windows Credential Manager, never in SQLite.
 
+## MCP server
+
+`project-apply mcp` is a stdio MCP server (rmcp) that exposes the local database to external agents. It is off by default (`settings.mcp.enabled`) and write tools are gated by `settings.mcp.allow_writes`. Tools: `get_stats`, `search_jobs`, `get_job`, `get_profile_summary`, `list_sources`, `upsert_jobs`, `set_job_status`, `add_note`.
+
+Agent-inserted jobs go through the same ingestion path as the worker (`worker::ingest_job`), so they are scored and filtered identically; jobs outside the search terms are stored as `filtered_out` instead of dropped, and the source is `agent`. See [MCP.md](MCP.md).
+
 ## Security
 
 - Job URLs are validated in Rust: only `http(s)`, no embedded credentials.
@@ -124,5 +130,7 @@ src-tauri/src/
   profile.rs              PDF/CV parsing
   skill_lexicon.rs        tech skill lexicon for postings
   text.rs                 HTML → text
+  mcp/mod.rs              stdio MCP server (rmcp)
+  mcp/tools.rs            MCP schemas, validation, upsert_jobs
   commands.rs             Tauri commands
 ```

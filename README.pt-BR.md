@@ -69,6 +69,7 @@ SQLite local → dashboard ao vivo
 | Hardening de segurança (URL/CSP/CV/slug) | ✅ |
 | CI, `cargo audit`, performance em lote | ✅ |
 | Auto-update via GitHub Releases | ✅ |
+| Servidor MCP para agentes de IA (stdio) | ✅ |
 | Code signing | ⏳ certificado |
 
 ## Features
@@ -87,6 +88,7 @@ SQLite local → dashboard ao vivo
 | Notificações desktop com cap diário | ✅ |
 | Bandeja, autostart e single instance | ✅ |
 | Auto-update | ✅ (unsigned) |
+| Servidor MCP para agentes (buscar, inserir, curar vagas) | ✅ |
 | Code signing | ⏳ certificado |
 | Múltiplos perfis de CV | 🔜 |
 | Busca full-text | 🔜 |
@@ -143,6 +145,7 @@ Veja [CONTRIBUTING.md](CONTRIBUTING.md) para o fluxo completo.
 - Slugs de board são validados antes de entrar na URL do provider.
 - A chave opcional do SerpAPI fica no keychain do sistema.
 - Vagas `outside search terms` são descartadas no ingest; o **PURGE OUTSIDE TERMS** explícito preserva applied/shortlisted/dismissed.
+- O servidor MCP é stdio-only, desligado por padrão, controlado no Settings e nunca expõe contato/raw CV.
 
 ## Documentação
 
@@ -150,6 +153,7 @@ Veja [CONTRIBUTING.md](CONTRIBUTING.md) para o fluxo completo.
 - [Fontes e presets](docs/SOURCES.md)
 - [Desenvolvimento](docs/DEVELOPMENT.md)
 - [Release e auto-update](docs/RELEASE.md)
+- [Servidor MCP](docs/MCP.md)
 - [Roadmap](docs/ROADMAP.md)
 
 ## Licença

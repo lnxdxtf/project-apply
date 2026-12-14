@@ -69,6 +69,7 @@ SQLite (local) → live dashboard
 | Security hardening (URL/CSP/CV/slug validation) | ✅ |
 | CI, `cargo audit`, batch performance | ✅ |
 | Auto-update via GitHub Releases | ✅ |
+| MCP server for AI agents (stdio) | ✅ |
 | Code signing | ⏳ certificate |
 
 ## Features
@@ -87,6 +88,7 @@ SQLite (local) → live dashboard
 | Desktop notifications with daily cap | ✅ |
 | Tray, autostart and single instance | ✅ |
 | Auto-update | ✅ (unsigned) |
+| MCP server for AI agents (search, insert, curate jobs) | ✅ |
 | Code signing | ⏳ certificate |
 | Multiple CV profiles | 🔜 |
 | Full-text search | 🔜 |
@@ -143,6 +145,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow.
 - Board slugs are validated before being interpolated into provider URLs.
 - The optional SerpAPI key is stored in the OS keychain.
 - `outside search terms` jobs are dropped at ingest; the explicit **PURGE OUTSIDE TERMS** action preserves applied/shortlisted/dismissed rows.
+- The MCP server is stdio-only, off by default, gated by Settings and never exposes raw CV contact data.
 
 ## Documentation
 
@@ -150,6 +153,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow.
 - [Sources and presets](docs/SOURCES.md)
 - [Development](docs/DEVELOPMENT.md)
 - [Release and auto-update](docs/RELEASE.md)
+- [MCP server](docs/MCP.md)
 - [Roadmap](docs/ROADMAP.md)
 
 ## License
