@@ -18,8 +18,8 @@ use crate::AppState;
 use crate::db::Db;
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    AgentJobsSummary, Job, LogEntry, NormalizedJob, RunSummary, SourceLogEntry, SourceSummary,
-    WorkerStatus,
+    AgentJobsSummary, AppliedJob, Job, LogEntry, NormalizedJob, RunSummary, SourceLogEntry,
+    SourceSummary, WorkerStatus,
 };
 use crate::score::{apply_filters, score_job};
 
@@ -1341,41 +1341,108 @@ pub fn spawn_agent_watcher(app: AppHandle, state: Arc<AppState>) {
             let ids: Vec<i64> = events.iter().map(|event| event.id).collect();
             let mut summary = AgentJobsSummary::default();
             let mut origins: Vec<String> = Vec::new();
+            let mut applied: Vec<AppliedJob> = Vec::new();
+            let mut applied_ids: HashSet<String> = HashSet::new();
             for event in &events {
-                summary.inserted += event.inserted.max(0) as u32;
-                summary.updated += event.updated.max(0) as u32;
-                summary.duplicates += event.duplicates.max(0) as u32;
-                summary.rejected += event.rejected.max(0) as u32;
-                if let Some(origin) = event
-                    .origin
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                {
-                    for part in origin.split(',') {
-                        let part = part.trim();
-                        if !part.is_empty()
-                            && !origins
-                                .iter()
-                                .any(|existing| existing.eq_ignore_ascii_case(part))
+                match event.kind.as_str() {
+                    "jobs_upserted" => {
+                        summary.inserted += event.inserted.max(0) as u32;
+                        summary.updated += event.updated.max(0) as u32;
+                        summary.duplicates += event.duplicates.max(0) as u32;
+                        summary.rejected += event.rejected.max(0) as u32;
+                        if let Some(origin) = event
+                            .origin
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|value| !value.is_empty())
                         {
-                            origins.push(part.to_string());
+                            for part in origin.split(',') {
+                                let part = part.trim();
+                                if !part.is_empty()
+                                    && !origins
+                                        .iter()
+                                        .any(|existing| existing.eq_ignore_ascii_case(part))
+                                {
+                                    origins.push(part.to_string());
+                                }
+                            }
                         }
                     }
+                    "job_applied" => {
+                        if let Some(job_id) = event.job_id.as_deref()
+                            && applied_ids.insert(job_id.to_string())
+                            && let Ok(Some(job)) = state.db.get_job(job_id)
+                        {
+                            applied.push(AppliedJob {
+                                id: job.id,
+                                title: job.title,
+                                company: job.company,
+                                origin: job.origin,
+                                agent: job.agent,
+                            });
+                        }
+                    }
+                    _ => {}
                 }
             }
             summary.origins = origins;
 
             let _ = app.emit("jobs-updated", ());
             let _ = app.emit("agent-jobs", &summary);
+            if !applied.is_empty() {
+                let _ = app.emit("agent-applied", &applied);
+            }
             let _ = state.db.mark_agent_events_seen(&ids);
 
             let settings = state.db.get_settings().unwrap_or_default();
-            if settings.mcp.notify && summary.inserted > 0 {
-                send_agent_notification(&app, &summary);
+            if settings.mcp.notify {
+                if summary.inserted > 0 {
+                    send_agent_notification(&app, &summary);
+                }
+                if !applied.is_empty() {
+                    send_applied_notification(&app, &applied);
+                }
             }
         }
     });
+}
+
+fn send_applied_notification(app: &AppHandle, jobs: &[AppliedJob]) {
+    use tauri_plugin_notification::NotificationExt;
+    let title = if jobs.len() == 1 {
+        "Application submitted".to_string()
+    } else {
+        format!("{} applications submitted", jobs.len())
+    };
+    let mut lines: Vec<String> = jobs
+        .iter()
+        .take(3)
+        .map(|job| {
+            let via = job
+                .origin
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(|value| format!(" ({value})"))
+                .unwrap_or_default();
+            let company = job.company.trim();
+            if company.is_empty() {
+                format!("{}{}", job.title.trim(), via)
+            } else {
+                format!("{} — {}{}", job.title.trim(), company, via)
+            }
+        })
+        .collect();
+    if jobs.len() > 3 {
+        lines.push(format!("+{} more", jobs.len() - 3));
+    }
+    let _ = app
+        .notification()
+        .builder()
+        .title(title)
+        .body(lines.join("\n"))
+        .show();
+    play_notification_sound(app);
 }
 
 fn send_agent_notification(app: &AppHandle, summary: &AgentJobsSummary) {
