@@ -154,6 +154,7 @@ impl Db {
                 ts         TEXT NOT NULL,
                 kind       TEXT NOT NULL,
                 origin     TEXT,
+                job_id     TEXT,
                 inserted   INTEGER NOT NULL DEFAULT 0,
                 updated    INTEGER NOT NULL DEFAULT 0,
                 duplicates INTEGER NOT NULL DEFAULT 0,
@@ -168,6 +169,20 @@ impl Db {
         drop(conn);
         self.ensure_log_columns()?;
         self.ensure_job_columns()?;
+        self.ensure_agent_event_columns()?;
+        Ok(())
+    }
+
+    /// Agent events gained a job reference for applied-job notifications.
+    fn ensure_agent_event_columns(&self) -> AppResult<()> {
+        let conn = self.lock()?;
+        let existing: Vec<String> = conn
+            .prepare("PRAGMA table_info(agent_events)")?
+            .query_map([], |row| row.get::<_, String>(1))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        if !existing.iter().any(|column| column == "job_id") {
+            conn.execute("ALTER TABLE agent_events ADD COLUMN job_id TEXT", [])?;
+        }
         Ok(())
     }
 
@@ -981,10 +996,12 @@ impl Db {
 
     /// Records a write made by the MCP process so the running app can refresh
     /// the dashboard and notify the user.
+    #[allow(clippy::too_many_arguments)]
     pub fn insert_agent_event(
         &self,
         kind: &str,
         origin: Option<&str>,
+        job_id: Option<&str>,
         inserted: u32,
         updated: u32,
         duplicates: u32,
@@ -993,12 +1010,13 @@ impl Db {
         let conn = self.lock()?;
         conn.execute(
             "INSERT INTO agent_events
-                (ts, kind, origin, inserted, updated, duplicates, rejected)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                (ts, kind, origin, job_id, inserted, updated, duplicates, rejected)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 Utc::now().to_rfc3339(),
                 kind,
                 origin,
+                job_id,
                 inserted,
                 updated,
                 duplicates,
@@ -1011,7 +1029,7 @@ impl Db {
     pub fn pending_agent_events(&self, limit: u32) -> AppResult<Vec<AgentEvent>> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(
-            "SELECT id, ts, kind, origin, inserted, updated, duplicates, rejected
+            "SELECT id, ts, kind, origin, job_id, inserted, updated, duplicates, rejected
              FROM agent_events
              WHERE seen_at IS NULL
              ORDER BY id ASC
@@ -1023,10 +1041,11 @@ impl Db {
                 ts: row.get(1)?,
                 kind: row.get(2)?,
                 origin: row.get(3)?,
-                inserted: row.get(4)?,
-                updated: row.get(5)?,
-                duplicates: row.get(6)?,
-                rejected: row.get(7)?,
+                job_id: row.get(4)?,
+                inserted: row.get(5)?,
+                updated: row.get(6)?,
+                duplicates: row.get(7)?,
+                rejected: row.get(8)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -1317,12 +1336,13 @@ mod tests {
     fn agent_events_roundtrip_pending_and_seen() {
         let (db, path) = temp_db("agent-events");
         let id = db
-            .insert_agent_event("jobs_upserted", Some("linkedin"), 3, 1, 2, 0)
+            .insert_agent_event("jobs_upserted", Some("linkedin"), None, 3, 1, 2, 0)
             .unwrap();
         let pending = db.pending_agent_events(10).unwrap();
         assert_eq!(pending.len(), 1);
         assert_eq!(pending[0].id, id);
         assert_eq!(pending[0].origin.as_deref(), Some("linkedin"));
+        assert_eq!(pending[0].job_id, None);
         assert_eq!(pending[0].inserted, 3);
 
         db.mark_agent_events_seen(&[id]).unwrap();

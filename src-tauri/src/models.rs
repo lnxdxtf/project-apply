@@ -112,13 +112,24 @@ pub struct SourceSummary {
 pub struct AgentEvent {
     pub id: i64,
     pub ts: String,
-    /// jobs_upserted | job_status | job_note
+    /// jobs_upserted | job_applied | job_status | job_note | job_removed
     pub kind: String,
     pub origin: Option<String>,
+    pub job_id: Option<String>,
     pub inserted: i64,
     pub updated: i64,
     pub duplicates: i64,
     pub rejected: i64,
+}
+
+/// One job applied through the MCP `set_job_status` tool.
+#[derive(Debug, Clone, Serialize)]
+pub struct AppliedJob {
+    pub id: String,
+    pub title: String,
+    pub company: String,
+    pub origin: Option<String>,
+    pub agent: Option<String>,
 }
 
 /// Aggregated agent activity emitted to the frontend and used by notifications.

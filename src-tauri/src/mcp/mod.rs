@@ -273,6 +273,7 @@ impl ProjectApplyServer {
         let _ = self.db.insert_agent_event(
             "jobs_upserted",
             origin.as_deref(),
+            None,
             summary.inserted as u32,
             summary.updated as u32,
             summary.duplicates as u32,
@@ -310,7 +311,14 @@ impl ProjectApplyServer {
             .map_err(err_string)?
             .ok_or_else(|| format!("job not found: {id}"))?;
         self.db.set_job_status(id, &status).map_err(err_string)?;
-        let _ = self.db.insert_agent_event("job_status", None, 0, 0, 0, 0);
+        let kind = if status == "applied" && existing.status != "applied" {
+            "job_applied"
+        } else {
+            "job_status"
+        };
+        let _ = self
+            .db
+            .insert_agent_event(kind, existing.origin.as_deref(), Some(id), 0, 0, 0, 0);
         self.audit(
             "info",
             &format!("set_job_status: {id} {} -> {status}", existing.status),
@@ -353,7 +361,9 @@ impl ProjectApplyServer {
         if !changed {
             return Err(format!("job not found: {id}"));
         }
-        let _ = self.db.insert_agent_event("job_note", None, 0, 0, 0, 0);
+        let _ = self
+            .db
+            .insert_agent_event("job_note", None, Some(id), 0, 0, 0, 0);
         self.audit(
             "info",
             &format!("add_note: {id}"),
@@ -391,7 +401,7 @@ impl ProjectApplyServer {
         let origin = existing.origin.clone();
         let _ = self
             .db
-            .insert_agent_event("job_removed", origin.as_deref(), 0, 0, 0, 0);
+            .insert_agent_event("job_removed", origin.as_deref(), Some(id), 0, 0, 0, 0);
         self.audit(
             "warn",
             &format!("remove_job: {id}"),
@@ -688,6 +698,64 @@ mod tests {
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].origin.as_deref(), Some("linkedin"));
         assert_eq!(events[0].inserted, 1);
+
+        drop(server);
+        drop(db);
+        cleanup(&path);
+    }
+
+    #[tokio::test]
+    async fn applying_a_job_records_a_job_applied_event() {
+        let (db, path) = temp_db("applied-event");
+        db.save_settings(&test_settings()).unwrap();
+        db.save_profile(&test_profile()).unwrap();
+        let server = ProjectApplyServer::new(db.clone());
+
+        let out = server
+            .upsert_jobs(Parameters(tools::UpsertJobsInput {
+                jobs: vec![job_input(
+                    "Rust Engineer",
+                    "Acme",
+                    "https://www.linkedin.com/jobs/view/30",
+                )],
+                origin: None,
+            }))
+            .await
+            .unwrap()
+            .0;
+        let id = out.results[0].id.clone().unwrap();
+        let ids: Vec<i64> = db
+            .pending_agent_events(10)
+            .unwrap()
+            .iter()
+            .map(|event| event.id)
+            .collect();
+        db.mark_agent_events_seen(&ids).unwrap();
+
+        server
+            .set_job_status(Parameters(tools::SetJobStatusInput {
+                id: id.clone(),
+                status: "applied".into(),
+            }))
+            .await
+            .unwrap();
+        let events = db.pending_agent_events(10).unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].kind, "job_applied");
+        assert_eq!(events[0].job_id.as_deref(), Some(id.as_str()));
+        assert_eq!(events[0].origin.as_deref(), Some("linkedin"));
+
+        db.mark_agent_events_seen(&[events[0].id]).unwrap();
+        server
+            .set_job_status(Parameters(tools::SetJobStatusInput {
+                id: id.clone(),
+                status: "applied".into(),
+            }))
+            .await
+            .unwrap();
+        let again = db.pending_agent_events(10).unwrap();
+        assert_eq!(again.len(), 1);
+        assert_eq!(again[0].kind, "job_status");
 
         drop(server);
         drop(db);

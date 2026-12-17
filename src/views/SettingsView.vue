@@ -1398,9 +1398,9 @@ watch(
       </div>
       <div class="flex items-center justify-between gap-4 border-t border-white/8 pt-3">
         <div>
-          <b class="block text-[12px] font-medium">Notify when agents add jobs</b>
+          <b class="block text-[12px] font-medium">Notify when agents add or apply to jobs</b>
           <small class="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.06em] text-dim"
-            >WINDOWS TOAST + NOTIFICATION SOUND</small
+            >WINDOWS TOAST + NOTIFICATION SOUND FOR NEW AND APPLIED JOBS</small
           >
         </div>
         <button
@@ -1408,7 +1408,7 @@ watch(
           class="dk-toggle"
           :class="{ on: draft.mcp.notify }"
           :aria-pressed="draft.mcp.notify"
-          aria-label="Notify when agents add jobs"
+          aria-label="Notify when agents add or apply to jobs"
           data-testid="mcp-notify-toggle"
           :disabled="!draft.mcp.enabled"
           @click="draft.mcp.notify = !draft.mcp.notify"
