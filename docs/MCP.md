@@ -5,6 +5,9 @@ MCP-capable agent (OpenCode, Claude Code, Codex, Cursor, ...) can read and
 curate the job database. The app does not need an API key: access is local,
 over stdio, using the same SQLite database as the desktop app.
 
+End-to-end workflows (automated sourcing, applying with Browse, parallel
+agents, custom filters, Q&A) are documented in [USE_CASES.md](USE_CASES.md).
+
 ## Enable
 
 1. Open **Settings → Background → Agent access (MCP)** and turn on
@@ -180,7 +183,11 @@ events once per second, so inserts, statuses and notes show up without a reload:
   The client line is reserved (invisible) on non-agent rows so every job keeps
   the same height;
 - when `mcp.notify` is on, the app shows a Windows toast and plays the same
-  notification sound as the worker: `Agent added N job(s)`, with the origin.
+  notification sound as the worker for two agent events:
+  - new jobs inserted: `Agent added N job(s)`, with the origin;
+  - a job marked `applied` through `set_job_status`: `Application submitted`
+    with the title/company (or `N applications submitted` when several finish
+    in the same poll). Re-applying an already applied job does not notify again.
 
 The client name comes from the MCP `initialize` handshake (`clientInfo.name`).
 If a client does not send one, the row falls back to `AGENT`. Existing agent
@@ -194,8 +201,8 @@ Events that arrive while the app is closed are processed on the next start.
   OS user.
 - **Off by default**: enable the master switch in Settings. Every tool checks
   it on each call.
-- **Writes gated**: `upsert_jobs`, `set_job_status` and `add_note` require
-  **Allow writes**.
+- **Writes gated**: `upsert_jobs`, `set_job_status`, `add_note` and
+  `remove_job` require **Allow writes**.
 - **Audit**: write operations are appended to the app Logs with scope `mcp`.
 - **Live refresh**: MCP writes go through `agent_events`, which the app drains
   once per second (no manual reload).

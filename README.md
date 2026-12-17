@@ -115,6 +115,8 @@ use the local database **without an API key**. Agents can:
 Results are JSON, so each client renders them in its own UI. Enable it in
 **Settings → Background → Agent access (MCP)**; setup and permissions are in
 [docs/MCP.md](docs/MCP.md), including OpenCode, Claude Desktop and Codex examples.
+End-to-end workflows (automated sourcing, applying with Browse, multiple agents
+and standard answers) are in [docs/USE_CASES.md](docs/USE_CASES.md).
 
 ## Quick start
 
@@ -169,6 +171,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow.
 - [Development](docs/DEVELOPMENT.md)
 - [Release and auto-update](docs/RELEASE.md)
 - [MCP server](docs/MCP.md)
+- [Use cases (OpenCode + Browse + Automations)](docs/USE_CASES.md)
 - [Roadmap](docs/ROADMAP.md)
 
 ## License
