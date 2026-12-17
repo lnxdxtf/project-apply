@@ -115,6 +115,8 @@ Cursor, ...) pode usar o banco local **sem API key**. Os agentes podem:
 Os resultados são JSON, então cada cliente exibe do jeito dele. Ative em
 **Settings → Background → Agent access (MCP)**; setup e permissões estão em
 [docs/MCP.md](docs/MCP.md), com exemplos de OpenCode, Claude Desktop e Codex.
+Fluxos completos (busca automatizada, candidatura com Browse, múltiplos agentes
+e respostas padrão) estão em [docs/USE_CASES.md](docs/USE_CASES.md).
 
 ## Quick start
 
@@ -169,6 +171,7 @@ Veja [CONTRIBUTING.md](CONTRIBUTING.md) para o fluxo completo.
 - [Desenvolvimento](docs/DEVELOPMENT.md)
 - [Release e auto-update](docs/RELEASE.md)
 - [Servidor MCP](docs/MCP.md)
+- [Casos de uso (OpenCode + Browse + Automations)](docs/USE_CASES.md)
 - [Roadmap](docs/ROADMAP.md)
 
 ## Licença

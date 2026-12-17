@@ -77,9 +77,10 @@
 - ✅ Agent-inserted jobs are validated, deduplicated, scored and kept as `filtered_out` instead of dropped.
 - ✅ Origin provenance (`linkedin`, `gupy`, company domains) inferred from the URL and shown as `AGENT / ORIGIN`.
 - ✅ Agent name captured from the MCP handshake and rendered on a reserved first source line.
-- ✅ `agent_events` bridge keeps the dashboard live and triggers a toast + notification sound.
+- ✅ `agent_events` bridge keeps the dashboard live and triggers a toast + notification sound for inserts and applied jobs.
 - ✅ Settings → Background → Agent access (MCP) with master switch, write gate, batch limit and agent notifications.
-- ✅ Stdio end-to-end test and unit tests (80 Rust tests).
+- ✅ Stdio end-to-end test and unit tests (81 Rust tests).
+- ✅ OpenCode use cases (`docs/USE_CASES.md`) and private apply-agent template.
 - ⏳ Apply automation (ATS recipes, approval window, allowlist) is deferred.
 
 ## Future ideas
